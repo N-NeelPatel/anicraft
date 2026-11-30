@@ -1323,10 +1323,31 @@ pub fn set_unsaved(unsaved: bool) {
 }
 
 /// A picture on the system clipboard, as other apps copy one: 8-bit RGBA rows, top first.
+#[derive(Clone)]
 pub struct ClipboardImage {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+/// Which picture is on the clipboard, without keeping its pixels. Paste uses it to
+/// tell a picture Copy could not replace from one copied afterwards (#735, #263).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClipboardImageId {
+    width: u32,
+    height: u32,
+    hash: u64,
+}
+
+/// Identity of `image`. Two different pictures do not share one.
+pub fn clipboard_image_id(image: &ClipboardImage) -> ClipboardImageId {
+    // FNV-1a. Copy hashes a picture only when clearing the clipboard left it there.
+    let mut hash = 0xcbf29ce484222325u64;
+    for &byte in &image.rgba {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    ClipboardImageId { width: image.width, height: image.height, hash }
 }
 
 /// The longest side of a pasted picture, in pixels (a guard against a broken clipboard).
@@ -1354,6 +1375,17 @@ pub fn clipboard_text() -> Option<String> {
     }
     #[cfg(target_arch = "wasm32")]
     None
+}
+
+/// Removes whatever the system clipboard holds. `false` when it could not be opened
+/// or cleared, so a picture another app copied may still be there.
+pub fn clipboard_clear() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        arboard::Clipboard::new().and_then(|mut clipboard| clipboard.clear()).is_ok()
+    }
+    #[cfg(target_arch = "wasm32")]
+    false
 }
 
 /// Ctrl/⌘+V that the desktop layer swallowed. egui-winit turns that key into a paste event
