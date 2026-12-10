@@ -1394,6 +1394,20 @@ fn grouped_movie_clip_layer() -> Layer {
 }
 
 #[test]
+fn run_origin_cache_stack_reuse_does_not_cross_layers() {
+    let sym = SymbolId(40);
+    let eid = ElementId(10);
+    let doc = Document::default();
+    let cache = RunOriginCache::new(&doc);
+    let layer_a = movie_clip_instance_on_layer(LayerId(1), 0, 9);
+    let layer_b = movie_clip_instance_on_layer(LayerId(2), 5, 9);
+    let mut layer = layer_a;
+    assert_eq!(cache.instance_start_at(&layer, 9, eid, sym), 0);
+    layer = layer_b;
+    assert_eq!(cache.instance_start_at(&layer, 7, eid, sym), 5);
+}
+
+#[test]
 fn run_origin_cache_distinguishes_same_layer_id_on_different_layer_values() {
     let sym = SymbolId(40);
     let eid = ElementId(10);
@@ -1414,18 +1428,19 @@ fn run_origin_cache_distinguishes_same_layer_id_on_different_layer_values() {
 #[test]
 fn run_origin_cache_extends_across_frames_without_rebuilding_prefix() {
     let keys = 200;
-    let layer = movie_clip_instance_layer(keys);
     let sym = SymbolId(40);
     take_run_origin_keyframe_steps();
-    let doc = Document::default();
+    let mut doc = Document::default();
+    doc.timeline_mut(0).layers = vec![Arc::new(movie_clip_instance_layer(keys))];
+    let layer = doc.timeline(0).layers[0].as_ref();
     let cache = RunOriginCache::new(&doc);
-    let _ = cache.instance_start_at(&layer, 50, ElementId(10), sym);
+    let _ = cache.instance_start_at(layer, 50, ElementId(10), sym);
     let first = take_run_origin_keyframe_steps();
-    let _ = cache.instance_start_at(&layer, keys as u32 - 1, ElementId(10), sym);
+    let _ = cache.instance_start_at(layer, keys as u32 - 1, ElementId(10), sym);
     let second = take_run_origin_keyframe_steps();
     assert_eq!(first, 51);
     assert_eq!(second, (keys as u32).saturating_sub(first), "second call should extend through frame {}, not rebuild", keys - 1);
     take_run_origin_keyframe_steps();
-    let _ = cache.instance_start_at(&layer, keys as u32 - 1, ElementId(10), sym);
+    let _ = cache.instance_start_at(layer, keys as u32 - 1, ElementId(10), sym);
     assert_eq!(take_run_origin_keyframe_steps(), 0, "table already covered this frame");
 }

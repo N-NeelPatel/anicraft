@@ -9,7 +9,6 @@ use anicraft_geom::{Affine, FillRule, Path, Vec2};
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 /// Symbols nested deeper than this are not drawn (guards cyclic libraries).
@@ -244,7 +243,7 @@ pub fn evaluate(doc: &Document, frame: u32) -> DisplayList {
 }
 
 /// [`evaluate`] while reusing per-layer [`RunOrigins`] tables in `cache` (frame-by-frame exports).
-pub fn evaluate_with_run_origins(doc: &Document, frame: u32, cache: &RunOriginCache<'_>) -> DisplayList {
+pub fn evaluate_with_run_origins<'a>(doc: &'a Document, frame: u32, cache: &RunOriginCache<'a>) -> DisplayList {
     let (scene, local) = doc.locate(frame);
     evaluate_scene_camera_with_run_origins(doc, scene, local, cache)
 }
@@ -957,35 +956,64 @@ impl RunOrigins {
     }
 }
 
-fn run_origin_layer_key(layer: &Layer) -> *const Layer {
-    layer as *const Layer
-}
-
 /// Reused [`RunOrigins`] tables across many [`evaluate_with_run_origins`] calls (exports).
-/// Tied to the [`Document`] borrow so layer addresses stay valid.
+/// Tables are keyed only by [`Layer`] pointers inside this document's timelines, not by arbitrary
+/// stack [`Layer`] values, so reusing one variable's address for another layer cannot cross caches.
 #[derive(Debug)]
 pub struct RunOriginCache<'a> {
-    _doc: PhantomData<&'a Document>,
+    doc: &'a Document,
     by_layer: RefCell<HashMap<*const Layer, RunOrigins>>,
+    pins: RefCell<Vec<&'a Layer>>,
 }
 
 impl<'a> RunOriginCache<'a> {
-    pub fn new(_doc: &'a Document) -> RunOriginCache<'a> {
-        RunOriginCache { _doc: PhantomData, by_layer: RefCell::new(HashMap::new()) }
+    pub fn new(doc: &'a Document) -> RunOriginCache<'a> {
+        RunOriginCache { doc, by_layer: RefCell::new(HashMap::new()), pins: RefCell::new(Vec::new()) }
     }
 
     /// Movie-clip run start on `layer`, growing that layer's table only as far as `frame` needs.
+    ///
+    /// Layers not stored in `doc` are computed without sharing a cached table.
     pub fn instance_start_at(&self, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
-        let key = run_origin_layer_key(layer);
-        let mut map = self.by_layer.borrow_mut();
-        map.entry(key).or_default().instance_start_at(layer, frame, id, symbol)
+        let Some(layer) = document_layer_ref(self.doc, layer) else {
+            return RunOrigins::new().instance_start_at(layer, frame, id, symbol);
+        };
+        self.instance_start_at_document(layer, frame, id, symbol)
     }
+
+    fn instance_start_at_document(&self, layer: &'a Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+        let ptr = layer as *const Layer;
+        if !self.by_layer.borrow().contains_key(&ptr) {
+            self.pins.borrow_mut().push(layer);
+        }
+        self.by_layer.borrow_mut().entry(ptr).or_default().instance_start_at(layer, frame, id, symbol)
+    }
+}
+
+/// Reference to `layer` when it is one of `doc`'s timeline layers (scene, library, or group).
+fn document_layer_ref<'a>(doc: &'a Document, layer: &Layer) -> Option<&'a Layer> {
+    let ptr = layer as *const Layer;
+    for tl in doc.timelines() {
+        for arc in &tl.layers {
+            if std::ptr::eq(Arc::as_ptr(arc), ptr) {
+                return Some(arc.as_ref());
+            }
+        }
+    }
+    None
 }
 
 /// First movie-clip run start on a layer during one evaluation: builds the table at most once,
 /// and only through the keyframe that covers `frame`.
-fn movie_clip_start(lc: &LayerCtx<'_>, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
-    if let Some(cache) = lc.run_origin_cache {
+fn movie_clip_start(
+    lc: &LayerCtx<'_>,
+    run_origin_cache: Option<&RunOriginCache<'_>>,
+    layer: &Layer,
+    frame: u32,
+    id: ElementId,
+    symbol: SymbolId,
+) -> u32 {
+    if let Some(cache) = run_origin_cache {
         return cache.instance_start_at(layer, frame, id, symbol);
     }
     lc.local_origins.get_or_init(RefCell::default).borrow_mut().instance_start_at(layer, frame, id, symbol)
@@ -1210,7 +1238,6 @@ fn eval_timeline(
             xf: layer_xf,
             merged: &merged,
             local_origins: &local_origins,
-            run_origin_cache,
         };
         // A layer below full opacity (its own, or a folder's it is in; ADR 0111) fades as one:
         // its artwork composites in a group, and the group blends at the layer's opacity, so
@@ -1232,7 +1259,7 @@ fn eval_timeline(
             cx
         };
         for el in elements.iter() {
-            eval_element(doc, cx, &lc, el, out, play);
+            eval_element(doc, cx, &lc, el, out, play, run_origin_cache);
         }
     }
 }
@@ -1255,10 +1282,17 @@ struct LayerCtx<'a> {
     /// another of the same drawing ([`DisplayItem::joins`]).
     merged: &'a std::cell::Cell<usize>,
     local_origins: &'a OnceCell<RefCell<RunOrigins>>,
-    run_origin_cache: Option<&'a RunOriginCache<'a>>,
 }
 
-fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, out: &mut DisplayList, play: Option<&Play<'_>>) {
+fn eval_element(
+    doc: &Document,
+    cx: &Ctx<'_>,
+    lc: &LayerCtx<'_>,
+    el: &Element,
+    out: &mut DisplayList,
+    play: Option<&Play<'_>>,
+    run_origin_cache: Option<&RunOriginCache<'_>>,
+) {
     // Every element drawn counts, however deep, and a shape by the size of its outline: see
     // MAX_EVAL_ELEMENTS.
     if !cx.work.visit(el) {
@@ -1394,7 +1428,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
             let merged = std::cell::Cell::new(usize::MAX);
             let lc = LayerCtx { xf, merged: &merged, ..*lc };
             for m in members.layers.iter().rev().filter(|l| l.visible && l.kind != LayerKind::Guide).filter_map(|l| l.keyframe_at(0)).flat_map(|k| k.elements.iter()) {
-                eval_element(doc, &inner, &lc, m, out, play);
+                eval_element(doc, &inner, &lc, m, out, play, run_origin_cache);
             }
         }
         ElementKind::Symbol { symbol, loop_mode, first_frame, blend, filters, .. } => {
@@ -1408,7 +1442,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
                 (SymbolKind::Button, Some(c)) => c.state.button_frame(&c.path, len),
                 // A movie clip plays its own timeline on a loop from when the instance
                 // appeared, carrying on across keyframes that hold the same instance.
-                (SymbolKind::MovieClip, None) => frame.saturating_sub(movie_clip_start(lc, layer, frame, el.id, *symbol)) % len.max(1),
+                (SymbolKind::MovieClip, None) => frame.saturating_sub(movie_clip_start(lc, run_origin_cache, layer, frame, el.id, *symbol)) % len.max(1),
                 // While editing, a button shows its Up frame.
                 (SymbolKind::Button, None) => 0,
             };
@@ -1430,7 +1464,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
             // A symbol with 9-slice guides, scaled: its shapes are sliced (ADR 0055).
             let slice = crate::nine_slice::slicing(doc, sym, &el.transform).map(|s| Slicing { post: layer_xf.mul(&s.post), ..s });
             let inner = Ctx { work: cx.work, xf, color, depth: cx.depth + 1, root: Some((root_layer, root_el)), outline: layer_outline, stage: cx.stage, clip, masks, guide, group, camera: None, slice };
-            eval_timeline(doc, &sym.timeline, local, &inner, out, child.as_ref(), lc.run_origin_cache);
+            eval_timeline(doc, &sym.timeline, local, &inner, out, child.as_ref(), run_origin_cache);
         }
     }
 }
