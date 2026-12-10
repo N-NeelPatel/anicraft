@@ -1165,3 +1165,82 @@ fn shapes_of_one_merged_drawing_join_the_one_before() {
     let joins: Vec<(u64, bool)> = evaluate(&d, 0).items.iter().map(|i| (i.element.0, i.joins)).collect();
     assert_eq!(joins, [(6, false), (7, true), (1, false), (2, true), (3, false), (4, false), (5, true)]);
 }
+
+fn movie_clip_instance_layer(keys: usize) -> Layer {
+    let sym = SymbolId(40);
+    let mut layer = Layer::new(LayerId(1), "clips");
+    layer.keyframes.clear();
+    for i in 0..keys {
+        let start = u32::try_from(i).unwrap();
+        let mut k = Keyframe::new(start, 1);
+        k.elements.push(Arc::new(Element {
+            id: ElementId(10),
+            name: String::new(),
+            transform: Affine::IDENTITY,
+            color: ColorEffect::default(),
+            kind: ElementKind::Symbol { symbol: sym, loop_mode: Default::default(), first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
+        }));
+        layer.keyframes.push(Arc::new(k));
+    }
+    layer
+}
+
+#[test]
+fn run_origins_match_the_backward_walk() {
+    use std::cell::Cell;
+
+    let layer = movie_clip_instance_layer(40);
+    let origins = RunOrigins::build(&layer);
+    let sym = SymbolId(40);
+    for frame in [0u32, 7, 15, 39] {
+        let steps = Cell::new(0);
+        let walk = crate::eval::instance_start_oracle(&layer, frame, ElementId(10), sym, &steps);
+        let cached = origins.instance_start(&layer, frame, ElementId(10), sym);
+        assert_eq!(cached, walk, "frame {frame}");
+    }
+    let mut gap = movie_clip_instance_layer(5);
+    gap.keyframes.push(Arc::new({
+        let mut k = Keyframe::new(20, 3);
+        k.elements.push(gap.keyframes[0].elements[0].clone());
+        k
+    }));
+    gap.keyframes.push(Arc::new({
+        let mut k = Keyframe::new(30, 1);
+        k.elements.push(Arc::new(Element {
+            id: ElementId(11),
+            name: String::new(),
+            transform: Affine::IDENTITY,
+            color: ColorEffect::default(),
+            kind: ElementKind::Symbol { symbol: sym, loop_mode: Default::default(), first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
+        }));
+        k
+    }));
+    let gap_origins = RunOrigins::build(&gap);
+    for (id, frame, want) in [(ElementId(10), 22u32, 20), (ElementId(10), 4, 0), (ElementId(11), 30, 30)] {
+        let steps = Cell::new(0);
+        assert_eq!(gap_origins.instance_start(&gap, frame, id, sym), crate::eval::instance_start_oracle(&gap, frame, id, sym, &steps));
+        assert_eq!(gap_origins.instance_start(&gap, frame, id, sym), want);
+    }
+}
+
+#[test]
+fn run_origins_lookup_scales_with_keys_not_lookups() {
+    use std::cell::Cell;
+
+    let keys = 1_000;
+    let layer = movie_clip_instance_layer(keys);
+    let origins = RunOrigins::build(&layer);
+    let sym = SymbolId(40);
+    let lookups = 200usize;
+    let mut oracle_steps = 0u32;
+    for _ in 0..lookups {
+        let steps = Cell::new(0);
+        let _ = crate::eval::instance_start_oracle(&layer, keys as u32 - 1, ElementId(10), sym, &steps);
+        oracle_steps = oracle_steps.saturating_add(steps.get());
+    }
+    assert!(oracle_steps > lookups as u32 * 100, "oracle walked {oracle_steps} key steps for {lookups} lookups");
+    for _ in 0..lookups {
+        let _ = origins.instance_start(&layer, keys as u32 - 1, ElementId(10), sym);
+    }
+    assert!(oracle_steps > keys as u32, "many lookups should cost less work than repeated backward walks");
+}

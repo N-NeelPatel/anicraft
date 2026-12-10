@@ -8,6 +8,7 @@ use anicraft_geom::walk::PathWalk;
 use anicraft_geom::{Affine, FillRule, Path, Vec2};
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Symbols nested deeper than this are not drawn (guards cyclic libraries).
@@ -854,14 +855,70 @@ impl<'a> Ctx<'a> {
     }
 }
 
+fn instance_holds(k: &crate::Keyframe, id: ElementId, symbol: SymbolId) -> bool {
+    k.elements.iter().any(|e| e.id == id && matches!(e.kind, ElementKind::Symbol { symbol: s, .. } if s == symbol))
+}
+
+/// Run start frames for symbol instances on one layer, built in a single forward pass over
+/// `layer.keyframes`. [`RunOrigins::instance_start`] is what [`instance_start`] uses; the same
+/// table can answer `graphic_start` once that lands ([#710](https://github.com/storytold/anicraft/pull/710)).
+#[derive(Clone, Debug, Default)]
+pub struct RunOrigins {
+    /// For keyframe index `i`, each `(element, symbol)` on that keyframe maps to the frame its
+    /// unbroken run began.
+    starts: Vec<HashMap<(ElementId, SymbolId), u32>>,
+}
+
+impl RunOrigins {
+    /// One forward pass over every keyframe.
+    pub fn build(layer: &Layer) -> RunOrigins {
+        let mut starts: Vec<HashMap<(ElementId, SymbolId), u32>> = Vec::with_capacity(layer.keyframes.len());
+        for (i, kf) in layer.keyframes.iter().enumerate() {
+            let mut map = HashMap::new();
+            for el in kf.elements.iter() {
+                let ElementKind::Symbol { symbol, .. } = &el.kind else { continue };
+                let key = (el.id, *symbol);
+                let run = if i > 0 {
+                    let prev = &layer.keyframes[i - 1];
+                    if prev.end() == kf.start && instance_holds(prev, el.id, *symbol) {
+                        starts[i - 1].get(&key).copied().unwrap_or(kf.start)
+                    } else {
+                        kf.start
+                    }
+                } else {
+                    kf.start
+                };
+                map.insert(key, run);
+            }
+            starts.push(map);
+        }
+        RunOrigins { starts }
+    }
+
+    /// The first frame of the unbroken run of keyframes on `layer`, up to `frame`, that hold
+    /// element `id` as an instance of `symbol`.
+    pub fn instance_start(&self, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+        let Some(i) = layer.keyframe_index_at(frame) else { return frame };
+        if let Some(&s) = self.starts.get(i).and_then(|m| m.get(&(id, symbol))) {
+            return s;
+        }
+        layer.keyframes.get(i).map(|k| k.start).unwrap_or(frame)
+    }
+}
+
 /// The first frame of the unbroken run of keyframes on `layer`, up to `frame`, that hold
 /// element `id` as an instance of `symbol`: where a movie clip instance started playing.
 pub fn instance_start(layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+    RunOrigins::build(layer).instance_start(layer, frame, id, symbol)
+}
+
+#[cfg(test)]
+pub(crate) fn instance_start_oracle(layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId, steps: &Cell<u32>) -> u32 {
     let Some(mut i) = layer.keyframe_index_at(frame) else { return frame };
-    let holds = |k: &crate::Keyframe| k.elements.iter().any(|e| e.id == id && matches!(e.kind, ElementKind::Symbol { symbol: s, .. } if s == symbol));
     let mut start = layer.keyframes.get(i).map_or(frame, |k| k.start);
     while let Some(prev) = i.checked_sub(1).and_then(|p| layer.keyframes.get(p)) {
-        if prev.end() != start || !holds(prev) {
+        steps.set(steps.get().saturating_add(1));
+        if prev.end() != start || !instance_holds(prev, id, symbol) {
             break;
         }
         start = prev.start;
@@ -1048,7 +1105,8 @@ fn eval_timeline(doc: &Document, tl: &Timeline, frame: u32, cx: &Ctx<'_>, out: &
         // Data bindings (ADR 0118): a table's column in place of a bound instance's property.
         let elements = doc.bound_elements(elements, frame);
         let merged = std::cell::Cell::new(usize::MAX);
-        let lc = LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, merged: &merged };
+        let run_origins = RunOrigins::build(layer);
+        let lc = LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, merged: &merged, run_origins: &run_origins };
         // A layer below full opacity (its own, or a folder's it is in; ADR 0111) fades as one:
         // its artwork composites in a group, and the group blends at the layer's opacity, so
         // its overlapping parts don't show through each other. The layer's effects and the
@@ -1091,6 +1149,7 @@ struct LayerCtx<'a> {
     /// (`usize::MAX` before the first): a merged shape that goes in at that length follows
     /// another of the same drawing ([`DisplayItem::joins`]).
     merged: &'a std::cell::Cell<usize>,
+    run_origins: &'a RunOrigins,
 }
 
 fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, out: &mut DisplayList, play: Option<&Play<'_>>) {
@@ -1099,7 +1158,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
     if !cx.work.visit(el) {
         return;
     }
-    let LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, merged: _ } = *lc;
+    let LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, merged: _, run_origins } = *lc;
     // In the player, a symbol instance has its own path, and maybe properties a script set.
     let child = match (&el.kind, play) {
         (ElementKind::Symbol { .. }, Some(p)) => Some(p.child(el.id)),
@@ -1243,7 +1302,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
                 (SymbolKind::Button, Some(c)) => c.state.button_frame(&c.path, len),
                 // A movie clip plays its own timeline on a loop from when the instance
                 // appeared, carrying on across keyframes that hold the same instance.
-                (SymbolKind::MovieClip, None) => frame.saturating_sub(instance_start(layer, frame, el.id, *symbol)) % len.max(1),
+                (SymbolKind::MovieClip, None) => frame.saturating_sub(run_origins.instance_start(layer, frame, el.id, *symbol)) % len.max(1),
                 // While editing, a button shows its Up frame.
                 (SymbolKind::Button, None) => 0,
             };
