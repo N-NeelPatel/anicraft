@@ -1387,16 +1387,6 @@ pub fn read_clipboard_image() -> ClipboardImageRead {
     ClipboardImageRead::Absent
 }
 
-/// The picture the system clipboard holds, if it holds one (a screenshot, or pixels copied in a
-/// paint program). `None` in a browser, where the page cannot read the clipboard unasked, or when
-/// the clipboard cannot be read.
-pub fn clipboard_image() -> Option<ClipboardImage> {
-    match read_clipboard_image() {
-        ClipboardImageRead::Present(image) => Some(image),
-        ClipboardImageRead::Absent | ClipboardImageRead::Unavailable => None,
-    }
-}
-
 /// The text the system clipboard holds, if it holds text.
 pub fn clipboard_text() -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
