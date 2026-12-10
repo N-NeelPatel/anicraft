@@ -82,3 +82,15 @@ fn settings_dir_uses_portable_data_or_the_profile_folder() {
         Some(PathBuf::from("C:/Users/ana/AppData/Roaming/AniCraft"))
     );
 }
+
+#[test]
+fn write_probes_in_the_same_folder_use_distinct_paths() {
+    let dir = std::env::temp_dir().join(format!("anicraft-write-probe-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let first = super::write_probe_path(&dir);
+    let second = super::write_probe_path(&dir);
+    assert_ne!(first, second);
+    writable(&dir).unwrap();
+    writable(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

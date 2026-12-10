@@ -3,6 +3,9 @@
 //! (`anicraft_cli::control::settings_dir`).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static WRITE_PROBE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// The file that makes a copy of AniCraft portable (ADR 0094).
 pub const PORTABLE_MARKER: &str = "anicraft-portable";
@@ -117,12 +120,20 @@ pub fn appimage_from_env(is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute() && is_file(p))
 }
 
-/// Whether `dir` can be made and written to (a small probe file, removed again).
+/// A fresh probe path in `dir` so concurrent portable lookups do not share one file name
+/// (Windows can leave a deleted name pending while another process still has it open).
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn write_probe_path(dir: &Path) -> PathBuf {
+    let seq = WRITE_PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
+    dir.join(format!(".anicraft-write-probe-{}-{seq}", std::process::id()))
+}
+
+/// Whether `dir` can be made and written to (an exclusive probe file, removed again).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn writable(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let probe = dir.join(".anicraft-write-test");
-    std::fs::write(&probe, b"").map_err(|e| e.to_string())?;
+    let probe = write_probe_path(dir);
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&probe);
     Ok(())
 }
