@@ -62,25 +62,17 @@ fn start_at(app: &mut App, ctx: &egui::Context, port: u16, file: Option<PathBuf>
     let server = match control::listen(port, token.clone(), Arc::new(move || wake_ctx.request_repaint())) {
         Ok(s) => s,
         Err(e) => {
-            app.status_err(tr!(
-                "Remote control is off: port {port} is in use or not allowed ({reason}). Is another AniCraft already open with remote control?",
-                port = port,
-                reason = e
-            ));
+            app.status_err(tr!("Remote control is off: port {port} is in use or not allowed ({reason}). Is another AniCraft already open with remote control?", port = port, reason = e));
             return;
         }
     };
     let written = file.as_ref().map(|path| {
-        let contents =
-            control::ControlFile { port: server.port, token: token.clone(), pid: std::process::id(), version: env!("CARGO_PKG_VERSION").to_string() };
+        let contents = control::ControlFile { port: server.port, token: token.clone(), pid: std::process::id(), version: env!("CARGO_PKG_VERSION").to_string() };
         platform::write_private_file(path, contents.to_json().to_string().as_bytes())
     });
     if let Some(Err(e)) = &written {
         // The port works with ANICRAFT_CONTROL_TOKEN; without the file a bridge can't find it.
-        app.status_err(tr!(
-            "Remote control is on, but its token could not be saved ({reason}); set ANICRAFT_CONTROL_TOKEN for the assistant.",
-            reason = e
-        ));
+        app.status_err(tr!("Remote control is on, but its token could not be saved ({reason}); set ANICRAFT_CONTROL_TOKEN for the assistant.", reason = e));
     }
     let file = if matches!(written, Some(Ok(()))) { file } else { None };
     app.remote = Some(Remote { port: Some(Port { server, token, file }), agents: None, waiting: VecDeque::new() });
@@ -321,8 +313,8 @@ mod tests {
     // ----- agents in the open window (the ArtCraft Launcher's switch) -----
 
     use craft_automation::agents::{AgentSwitch, LinkProblem};
-    use craft_control::agents::{AgentSettings, Consent, CONNECTION_FILE, TOKEN_FILE};
-    use serde_json::{json, Value};
+    use craft_control::agents::{AgentSettings, CONNECTION_FILE, Consent, TOKEN_FILE};
+    use serde_json::{Value, json};
     use std::path::Path;
 
     /// A fresh, empty folder for one test.
@@ -336,8 +328,7 @@ mod tests {
     /// A window following `switch`, with its settings folder and agent folder in `dir`.
     fn window(ctx: &egui::Context, dir: &Path, switch: AgentSwitch) -> crate::app::App {
         let mut app = crate::app::App::with_context(ctx, anicraft_engine::Session::default(), Some(PathBuf::from("unused.png")));
-        let agents =
-            crate::agents::Agents::new(Some(dir.to_path_buf()), switch, AgentSettings::default()).with_default_folder(Some(dir.join("Agents")));
+        let agents = crate::agents::Agents::new(Some(dir.to_path_buf()), switch, AgentSettings::default()).with_default_folder(Some(dir.join("Agents")));
         app.remote = Some(super::Remote { port: None, agents: Some(agents), waiting: std::collections::VecDeque::new() });
         app
     }
