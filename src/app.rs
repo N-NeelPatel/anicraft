@@ -5294,6 +5294,8 @@ impl App {
             self.s.paint_preview = preview;
             ctx.request_repaint();
         }
+        // Before the updater UI can skip the rest of the frame (#862, restart after install).
+        crate::window_state::remember(self, &ctx);
         #[cfg(not(target_arch = "wasm32"))]
         {
             let safe = crate::updates::safe_to_install(self);
@@ -5400,7 +5402,6 @@ impl App {
             // Take the dirty-tab snapshot only after the pass's document edits.
             crate::tabs::tick(self, &ctx);
         }
-        crate::window_state::remember(self, &ctx);
     }
 
     fn guard_native_close(&mut self, ctx: &egui::Context) -> bool {
