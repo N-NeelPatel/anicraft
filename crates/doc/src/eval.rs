@@ -7,7 +7,7 @@ use crate::{ColorTransform, Document, Element, ElementId, ElementKind, Layer, La
 use anicraft_geom::walk::PathWalk;
 use anicraft_geom::{Affine, FillRule, Path, Vec2};
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -859,9 +859,10 @@ fn instance_holds(k: &crate::Keyframe, id: ElementId, symbol: SymbolId) -> bool 
     k.elements.iter().any(|e| e.id == id && matches!(e.kind, ElementKind::Symbol { symbol: s, .. } if s == symbol))
 }
 
-/// Run start frames for symbol instances on one layer, built in a single forward pass over
-/// `layer.keyframes`. [`RunOrigins::instance_start`] is what [`instance_start`] uses; the same
-/// table can answer `graphic_start` once that lands ([#710](https://github.com/storytold/anicraft/pull/710)).
+/// Run start frames for symbol instances on one layer, grown forward through keyframe indices
+/// on demand. [`RunOrigins::instance_start_at`] is what evaluation and exports call for movie
+/// clips; the same table can answer `graphic_start` once that lands
+/// ([#710](https://github.com/storytold/anicraft/pull/710)).
 #[derive(Clone, Debug, Default)]
 pub struct RunOrigins {
     /// For keyframe index `i`, each `(element, symbol)` on that keyframe maps to the frame its
@@ -870,10 +871,27 @@ pub struct RunOrigins {
 }
 
 impl RunOrigins {
-    /// One forward pass over every keyframe.
+    /// An empty table; nothing is built until [`RunOrigins::instance_start_at`].
+    pub fn new() -> RunOrigins {
+        RunOrigins { starts: Vec::new() }
+    }
+
+    /// One forward pass over every keyframe (for callers that need the whole layer at once).
     pub fn build(layer: &Layer) -> RunOrigins {
-        let mut starts: Vec<HashMap<(ElementId, SymbolId), u32>> = Vec::with_capacity(layer.keyframes.len());
-        for (i, kf) in layer.keyframes.iter().enumerate() {
+        let mut o = RunOrigins::new();
+        if let Some(last) = layer.keyframes.len().checked_sub(1) {
+            o.ensure_through(layer, last);
+        }
+        o
+    }
+
+    /// Extends the table through keyframe index `through`, inclusive, if it is not there yet.
+    pub fn ensure_through(&mut self, layer: &Layer, through: usize) {
+        while self.starts.len() <= through {
+            let i = self.starts.len();
+            #[cfg(test)]
+            tests::note_run_origin_keyframe();
+            let Some(kf) = layer.keyframes.get(i) else { break };
             let mut map = HashMap::new();
             for el in kf.elements.iter() {
                 let ElementKind::Symbol { symbol, .. } = &el.kind else { continue };
@@ -881,7 +899,7 @@ impl RunOrigins {
                 let run = if i > 0 {
                     let prev = &layer.keyframes[i - 1];
                     if prev.end() == kf.start && instance_holds(prev, el.id, *symbol) {
-                        starts[i - 1].get(&key).copied().unwrap_or(kf.start)
+                        self.starts[i - 1].get(&key).copied().unwrap_or(kf.start)
                     } else {
                         kf.start
                     }
@@ -890,9 +908,15 @@ impl RunOrigins {
                 };
                 map.insert(key, run);
             }
-            starts.push(map);
+            self.starts.push(map);
         }
-        RunOrigins { starts }
+    }
+
+    /// Ensures the table covers `frame`, then looks up the run start for `id` / `symbol`.
+    pub fn instance_start_at(&mut self, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+        let through = layer.keyframe_index_at(frame).unwrap_or(0);
+        self.ensure_through(layer, through);
+        self.instance_start(layer, frame, id, symbol)
     }
 
     /// The first frame of the unbroken run of keyframes on `layer`, up to `frame`, that hold
@@ -904,6 +928,12 @@ impl RunOrigins {
         }
         layer.keyframes.get(i).map(|k| k.start).unwrap_or(frame)
     }
+}
+
+/// First movie-clip run start on a layer during one evaluation: builds the table at most once,
+/// and only through the keyframe that covers `frame`.
+fn movie_clip_start(origins: &OnceCell<RefCell<RunOrigins>>, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+    origins.get_or_init(RefCell::default).borrow_mut().instance_start_at(layer, frame, id, symbol)
 }
 
 /// The first frame of the unbroken run of keyframes on `layer`, up to `frame`, that hold
@@ -1105,8 +1135,9 @@ fn eval_timeline(doc: &Document, tl: &Timeline, frame: u32, cx: &Ctx<'_>, out: &
         // Data bindings (ADR 0118): a table's column in place of a bound instance's property.
         let elements = doc.bound_elements(elements, frame);
         let merged = std::cell::Cell::new(usize::MAX);
-        let run_origins = RunOrigins::build(layer);
-        let lc = LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, merged: &merged, run_origins: &run_origins };
+        let run_origins = OnceCell::new();
+        let lc =
+            LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, merged: &merged, run_origins: &run_origins };
         // A layer below full opacity (its own, or a folder's it is in; ADR 0111) fades as one:
         // its artwork composites in a group, and the group blends at the layer's opacity, so
         // its overlapping parts don't show through each other. The layer's effects and the
@@ -1149,7 +1180,7 @@ struct LayerCtx<'a> {
     /// (`usize::MAX` before the first): a merged shape that goes in at that length follows
     /// another of the same drawing ([`DisplayItem::joins`]).
     merged: &'a std::cell::Cell<usize>,
-    run_origins: &'a RunOrigins,
+    run_origins: &'a OnceCell<RefCell<RunOrigins>>,
 }
 
 fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, out: &mut DisplayList, play: Option<&Play<'_>>) {
@@ -1302,7 +1333,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
                 (SymbolKind::Button, Some(c)) => c.state.button_frame(&c.path, len),
                 // A movie clip plays its own timeline on a loop from when the instance
                 // appeared, carrying on across keyframes that hold the same instance.
-                (SymbolKind::MovieClip, None) => frame.saturating_sub(run_origins.instance_start(layer, frame, el.id, *symbol)) % len.max(1),
+                (SymbolKind::MovieClip, None) => frame.saturating_sub(movie_clip_start(run_origins, layer, frame, el.id, *symbol)) % len.max(1),
                 // While editing, a button shows its Up frame.
                 (SymbolKind::Button, None) => 0,
             };

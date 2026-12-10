@@ -1,5 +1,34 @@
 use super::*;
 use crate::{ColorEffect, Easing, Keyframe, Symbol, SymbolId, SymbolKind, Tween, TweenKind};
+use std::cell::Cell;
+
+thread_local! {
+    static RUN_ORIGIN_KEYFRAME_STEPS: Cell<u32> = const { Cell::new(0) };
+}
+
+pub(crate) fn note_run_origin_keyframe() {
+    RUN_ORIGIN_KEYFRAME_STEPS.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+pub(crate) fn take_run_origin_keyframe_steps() -> u32 {
+    RUN_ORIGIN_KEYFRAME_STEPS.with(|c| {
+        let n = c.get();
+        c.set(0);
+        n
+    })
+}
+
+fn movie_clip_symbol(sym: SymbolId) -> ElementKind {
+    ElementKind::Symbol {
+        symbol: sym,
+        loop_mode: Default::default(),
+        first_frame: 0,
+        blend: Default::default(),
+        filters: Vec::new(),
+        events: Vec::new(),
+        pivot: None,
+    }
+}
 
 fn shape_el(id: u64, x: f32) -> Element {
     Element {
@@ -1178,7 +1207,7 @@ fn movie_clip_instance_layer(keys: usize) -> Layer {
             name: String::new(),
             transform: Affine::IDENTITY,
             color: ColorEffect::default(),
-            kind: ElementKind::Symbol { symbol: sym, loop_mode: Default::default(), first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
+            kind: movie_clip_symbol(sym),
         }));
         layer.keyframes.push(Arc::new(k));
     }
@@ -1211,7 +1240,7 @@ fn run_origins_match_the_backward_walk() {
             name: String::new(),
             transform: Affine::IDENTITY,
             color: ColorEffect::default(),
-            kind: ElementKind::Symbol { symbol: sym, loop_mode: Default::default(), first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
+            kind: movie_clip_symbol(sym),
         }));
         k
     }));
@@ -1224,23 +1253,32 @@ fn run_origins_match_the_backward_walk() {
 }
 
 #[test]
-fn run_origins_lookup_scales_with_keys_not_lookups() {
-    use std::cell::Cell;
+fn evaluate_without_movie_clips_never_builds_run_origins() {
+    take_run_origin_keyframe_steps();
+    let d = tween_doc(Easing::Linear);
+    let _ = evaluate(&d, 5);
+    assert_eq!(take_run_origin_keyframe_steps(), 0, "shape-only layers must not walk keyframes for run origins");
+}
 
+#[test]
+fn run_origins_build_scales_with_keys_not_lookups() {
     let keys = 1_000;
     let layer = movie_clip_instance_layer(keys);
-    let origins = RunOrigins::build(&layer);
     let sym = SymbolId(40);
+    let frame = u32::try_from(keys - 1).unwrap();
     let lookups = 200usize;
     let mut oracle_steps = 0u32;
     for _ in 0..lookups {
         let steps = Cell::new(0);
-        let _ = crate::eval::instance_start_oracle(&layer, keys as u32 - 1, ElementId(10), sym, &steps);
+        let _ = crate::eval::instance_start_oracle(&layer, frame, ElementId(10), sym, &steps);
         oracle_steps = oracle_steps.saturating_add(steps.get());
     }
-    assert!(oracle_steps > lookups as u32 * 100, "oracle walked {oracle_steps} key steps for {lookups} lookups");
+    take_run_origin_keyframe_steps();
+    let cell = std::cell::RefCell::new(RunOrigins::new());
     for _ in 0..lookups {
-        let _ = origins.instance_start(&layer, keys as u32 - 1, ElementId(10), sym);
+        let _ = cell.borrow_mut().instance_start_at(&layer, frame, ElementId(10), sym);
     }
-    assert!(oracle_steps > keys as u32, "many lookups should cost less work than repeated backward walks");
+    let built = take_run_origin_keyframe_steps();
+    assert!(built <= keys as u32, "build should touch at most one step per keyframe through {frame}, got {built}");
+    assert!(oracle_steps > built.saturating_mul(lookups as u32) / 2, "oracle {oracle_steps} vs build {built} over {lookups} lookups");
 }
