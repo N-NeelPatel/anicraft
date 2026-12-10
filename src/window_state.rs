@@ -1,10 +1,116 @@
 //! Main window place, size and chrome state remembered between sessions (#862).
 
-use egui::{Rect, ViewportInfo};
+use egui::{Pos2, Rect, Vec2, ViewportInfo};
 
 use crate::app::App;
 use crate::platform;
+use crate::platform::Os;
 use crate::prefs::Prefs;
+
+/// winit's maximized flag (macOS: egui does not refresh `ViewportInfo.maximized` after init).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeChrome {
+    pub maximized: bool,
+}
+
+/// One connected display in physical pixels (same space as winit monitor geometry).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MonitorLayout {
+    rect_px: Rect,
+    scale_factor: f32,
+}
+
+impl MonitorLayout {
+    fn rect_points(self) -> Rect {
+        let s = self.scale_factor;
+        Rect::from_min_size(Pos2::new(self.rect_px.min.x / s, self.rect_px.min.y / s), self.rect_px.size() / s)
+    }
+}
+
+/// What to do with a remembered launch position once monitors are known (egui-winit rules).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum LaunchPositionFix {
+    Unchanged,
+    Move([f32; 2]),
+    /// Drop the saved corner and let the window manager place the window.
+    Drop,
+}
+
+/// Decides whether a saved logical position is still on a connected monitor (testable).
+pub(crate) fn launch_position_fix(
+    os: Os,
+    saved_pos_logical: [f32; 2],
+    inner_size_points: [f32; 2],
+    window_scale: f32,
+    interface_zoom: f32,
+    monitors: &[MonitorLayout],
+) -> LaunchPositionFix {
+    if monitors.is_empty() || !saved_pos_logical[0].is_finite() || !saved_pos_logical[1].is_finite() {
+        return LaunchPositionFix::Drop;
+    }
+    let pos_logical = Pos2::new(saved_pos_logical[0], saved_pos_logical[1]);
+    let size_pts = Vec2::new(inner_size_points[0], inner_size_points[1]);
+    match os {
+        Os::Windows => {
+            let before_px = logical_to_outer_px(pos_logical, interface_zoom, window_scale);
+            let mut pos_px = before_px;
+            clamp_pos_to_monitors(interface_zoom, size_pts, monitors, &mut pos_px);
+            if (before_px.x - pos_px.x).abs() < 0.5 && (before_px.y - pos_px.y).abs() < 0.5 {
+                LaunchPositionFix::Unchanged
+            } else {
+                let p = outer_px_to_logical(pos_px, interface_zoom, window_scale);
+                LaunchPositionFix::Move([p.x, p.y])
+            }
+        }
+        Os::Mac | Os::Linux | Os::Other => {
+            let on_screen = monitors.iter().any(|m| m.rect_points().contains(pos_logical));
+            if on_screen { LaunchPositionFix::Unchanged } else { LaunchPositionFix::Drop }
+        }
+        Os::Web => LaunchPositionFix::Unchanged,
+    }
+}
+
+fn logical_to_outer_px(pos: Pos2, interface_zoom: f32, window_scale: f32) -> Pos2 {
+    let z = points_scale(interface_zoom) * points_scale(window_scale);
+    Pos2::new(pos.x * z, pos.y * z)
+}
+
+fn outer_px_to_logical(pos: Pos2, interface_zoom: f32, window_scale: f32) -> Pos2 {
+    let z = points_scale(interface_zoom) * points_scale(window_scale);
+    Pos2::new(pos.x / z, pos.y / z)
+}
+
+/// Mirrors `egui_winit::window_settings::clamp_pos_to_monitors` for saved launch geometry.
+fn clamp_pos_to_monitors(interface_zoom: f32, window_size_pts: Vec2, monitors: &[MonitorLayout], position_px: &mut Pos2) {
+    let Some(active) = find_active_monitor(interface_zoom, window_size_pts, position_px, monitors) else {
+        return;
+    };
+    let window_size_px = window_size_pts * (interface_zoom * active.scale_factor)
+        + if cfg!(target_os = "windows") {
+            Vec2::new(0.0, 32.0 * interface_zoom * active.scale_factor)
+        } else {
+            Vec2::ZERO
+        };
+    let monitor_rect = active.rect_px;
+    let max_pos = monitor_rect.min + (monitor_rect.size() - window_size_px).max(Vec2::ZERO);
+    *position_px = position_px.clamp(monitor_rect.min, max_pos);
+}
+
+fn find_active_monitor(interface_zoom: f32, window_size_pts: Vec2, position_px: &Pos2, monitors: &[MonitorLayout]) -> Option<MonitorLayout> {
+    let mut active = *monitors.first()?;
+    let mut best_overlap = 0.0_f32;
+    for monitor in monitors {
+        let window_size_px = window_size_pts * (interface_zoom * monitor.scale_factor);
+        let window_rect = Rect::from_min_size(*position_px, window_size_px);
+        let overlap = window_rect.intersect(monitor.rect_px).area();
+        if best_overlap < overlap {
+            active = *monitor;
+            best_overlap = overlap;
+        }
+    }
+    Some(active)
+}
 
 /// Default inner size when nothing is remembered (`main.rs` used this before #862).
 pub const DEFAULT_INNER: [f32; 2] = [1600.0, 940.0];
@@ -38,6 +144,15 @@ fn rect_origin(rect: Rect, scale: f32) -> [f32; 2] {
     [x.round(), y.round()]
 }
 
+/// Position and size to validate once winit reports connected monitors (not in screenshot runs).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn launch_geometry_from_prefs(prefs: &Prefs, shot_mode: bool) -> Option<([f32; 2], [f32; 2])> {
+    if shot_mode || !platform::window_positions() {
+        return None;
+    }
+    Some((prefs.main_window_pos?, prefs.main_window_size?))
+}
+
 /// Builds the root viewport from saved preferences (defaults when nothing usable is stored).
 pub fn viewport_from_prefs(prefs: &Prefs, title: impl Into<String>) -> egui::ViewportBuilder {
     let size = prefs.main_window_size.unwrap_or(DEFAULT_INNER);
@@ -69,12 +184,13 @@ pub fn snapshot_from_viewport(
     normal_pos: Option<[f32; 2]>,
     normal_size: Option<[f32; 2]>,
     interface_zoom: f32,
+    native_maximized: Option<bool>,
 ) -> Option<Snapshot> {
     if vp.minimized == Some(true) {
         return None;
     }
     let scale = points_scale(interface_zoom);
-    let maximized = vp.maximized.unwrap_or(false);
+    let maximized = viewport_maximized(vp, native_maximized);
     let fullscreen = vp.fullscreen.unwrap_or(false);
     if maximized || fullscreen {
         return Some(Snapshot { pos: normal_pos, size: normal_size.unwrap_or(DEFAULT_INNER), maximized, fullscreen });
@@ -90,6 +206,65 @@ pub fn snapshot_from_viewport(
         normal_pos
     };
     Some(Snapshot { pos, size, maximized: false, fullscreen: false })
+}
+
+fn viewport_maximized(vp: &ViewportInfo, native_maximized: Option<bool>) -> bool {
+    if let Some(native) = native_maximized {
+        return native;
+    }
+    let from_viewport = vp.maximized.unwrap_or(false);
+    #[cfg(target_os = "macos")]
+    {
+        if !from_viewport && macos_window_fills_monitor(vp) {
+            // Native zoom when egui never refreshed `maximized` (fork deadlock avoidance).
+            return true;
+        }
+    }
+    from_viewport
+}
+
+#[cfg(target_os = "macos")]
+fn macos_window_fills_monitor(vp: &ViewportInfo) -> bool {
+    let Some(inner) = vp.inner_rect else {
+        return false;
+    };
+    let Some(mon) = vp.monitor_size.filter(|m| m.x > 1.0 && m.y > 1.0) else {
+        return false;
+    };
+    inner.width() >= mon.x - 2.0 && inner.height() >= mon.y - 2.0
+}
+
+/// After the native window exists: clamp a remembered corner to connected monitors (egui-winit).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn apply_launch_position_fix(app: &mut App, ctx: &egui::Context, window: &winit::window::Window) {
+    let Some((saved_pos, inner_size)) = app.main_window_launch_geometry.take() else {
+        return;
+    };
+    let monitors: Vec<MonitorLayout> = window
+        .available_monitors()
+        .map(|m| {
+            let p = m.position();
+            let s = m.size();
+            MonitorLayout {
+                rect_px: Rect::from_min_size(Pos2::new(p.x as f32, p.y as f32), Vec2::new(s.width as f32, s.height as f32)),
+                scale_factor: m.scale_factor() as f32,
+            }
+        })
+        .collect();
+    let fix = launch_position_fix(platform::OS, saved_pos, inner_size, window.scale_factor() as f32, ctx.zoom_factor(), &monitors);
+    match fix {
+        LaunchPositionFix::Unchanged => {}
+        LaunchPositionFix::Move(pos) => {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(pos[0], pos[1])));
+            app.prefs.main_window_pos = Some(pos);
+        }
+        LaunchPositionFix::Drop => {
+            if let Some(cmd) = egui::ViewportCommand::center_on_screen(ctx) {
+                ctx.send_viewport_cmd(cmd);
+            }
+            app.prefs.main_window_pos = None;
+        }
+    }
 }
 
 /// Writes a snapshot into preferences when it differs from what is already stored (memory only).
@@ -109,6 +284,29 @@ pub fn apply_snapshot(prefs: &mut Prefs, snap: Snapshot) -> bool {
 }
 
 /// Updates the in-memory snapshot each frame; prefs are written on exit (`remember_cached`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn remember(app: &mut App, ctx: &egui::Context, native: Option<NativeChrome>) {
+    if app.shot.is_some() {
+        return;
+    }
+    let keep_pos = platform::window_positions();
+    let normal_pos = app.prefs.main_window_pos;
+    let normal_size = app.prefs.main_window_size;
+    let zoom = ctx.zoom_factor();
+    let native_maximized = native.map(|n| n.maximized);
+    let Some(snap) = ctx.input(|i| {
+        snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, native_maximized)
+    }) else {
+        return;
+    };
+    if app.main_window_snap == Some(snap) {
+        return;
+    }
+    app.main_window_snap = Some(snap);
+    apply_snapshot(&mut app.prefs, snap);
+}
+
+#[cfg(target_arch = "wasm32")]
 pub fn remember(app: &mut App, ctx: &egui::Context) {
     if app.shot.is_some() {
         return;
@@ -117,7 +315,7 @@ pub fn remember(app: &mut App, ctx: &egui::Context) {
     let normal_pos = app.prefs.main_window_pos;
     let normal_size = app.prefs.main_window_size;
     let zoom = ctx.zoom_factor();
-    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom)) else { return };
+    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, None)) else { return };
     if app.main_window_snap == Some(snap) {
         return;
     }
@@ -211,7 +409,7 @@ mod tests {
 
     #[test]
     fn snapshot_unscales_by_interface_zoom() {
-        let snap = snapshot_from_viewport(&vp([1280.0, 752.0], [40.0, 24.0], Some(false), Some(false), None), None, true, None, None, 0.8).unwrap();
+        let snap = snapshot_from_viewport(&vp([1280.0, 752.0], [40.0, 24.0], Some(false), Some(false), None), None, true, None, None, 0.8, None).unwrap();
         assert_eq!(snap.size, [1600.0, 940.0]);
         assert_eq!(snap.pos, Some([50.0, 30.0]));
     }
@@ -220,7 +418,7 @@ mod tests {
     fn snapshot_uses_screen_rect_when_inner_is_missing() {
         let vp = ViewportInfo { maximized: Some(false), fullscreen: Some(false), ..Default::default() };
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1400.0, 900.0));
-        let snap = snapshot_from_viewport(&vp, Some(screen), false, None, None, 1.0).unwrap();
+        let snap = snapshot_from_viewport(&vp, Some(screen), false, None, None, 1.0, None).unwrap();
         assert_eq!(snap.size, [1400.0, 900.0]);
         assert_eq!(snap.pos, None);
     }
@@ -228,7 +426,7 @@ mod tests {
     #[test]
     fn snapshot_skips_minimized() {
         let vp = ViewportInfo { minimized: Some(true), ..Default::default() };
-        assert!(snapshot_from_viewport(&vp, None, true, None, None, 1.0).is_none());
+        assert!(snapshot_from_viewport(&vp, None, true, None, None, 1.0, None).is_none());
     }
 
     #[test]
@@ -240,6 +438,7 @@ mod tests {
             Some([40.0, 30.0]),
             Some([1280.0, 800.0]),
             1.0,
+            None,
         )
         .unwrap();
         assert_eq!(snap.size, [1280.0, 800.0]);
@@ -256,6 +455,7 @@ mod tests {
             Some([12.0, 8.0]),
             Some([1000.0, 640.0]),
             1.0,
+            None,
         )
         .unwrap();
         assert!(snap.fullscreen);
@@ -265,13 +465,13 @@ mod tests {
 
     #[test]
     fn snapshot_keeps_prior_pos_on_wayland() {
-        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [0.0, 0.0], Some(false), Some(false), None), None, false, Some([12.0, 8.0]), Some([1200.0, 700.0]), 1.0).unwrap();
+        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [0.0, 0.0], Some(false), Some(false), None), None, false, Some([12.0, 8.0]), Some([1200.0, 700.0]), 1.0, None).unwrap();
         assert_eq!(snap.pos, Some([12.0, 8.0]));
     }
 
     #[test]
     fn snapshot_reads_outer_place_when_positions_are_known() {
-        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [50.0, 40.0], Some(false), Some(false), None), None, true, None, None, 1.0).unwrap();
+        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [50.0, 40.0], Some(false), Some(false), None), None, true, None, None, 1.0, None).unwrap();
         assert_eq!(snap.pos, Some([50.0, 40.0]));
         assert_eq!(snap.size, [1400.0, 900.0]);
     }
@@ -282,5 +482,71 @@ mod tests {
         let snap = Snapshot { pos: Some([1.0, 2.0]), size: [1000.0, 640.0], maximized: false, fullscreen: false };
         assert!(apply_snapshot(&mut p, snap));
         assert!(!apply_snapshot(&mut p, snap));
+    }
+
+    #[test]
+    fn native_maximized_overrides_stale_viewport_flag() {
+        let snap = snapshot_from_viewport(
+            &vp([1920.0, 1080.0], [0.0, 0.0], Some(false), Some(false), None),
+            None,
+            true,
+            Some([40.0, 30.0]),
+            Some([1280.0, 800.0]),
+            1.0,
+            Some(true),
+        )
+        .unwrap();
+        assert!(snap.maximized);
+        assert_eq!(snap.size, [1280.0, 800.0]);
+        assert_eq!(snap.pos, Some([40.0, 30.0]));
+    }
+
+    #[test]
+    fn macos_zoom_fill_treated_as_maximized_when_native_unknown() {
+        let vp = ViewportInfo {
+            inner_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1918.0, 1078.0))),
+            maximized: Some(false),
+            fullscreen: Some(false),
+            monitor_size: Some(Vec2::new(1920.0, 1080.0)),
+            ..Default::default()
+        };
+        let snap = snapshot_from_viewport(&vp, None, true, Some([10.0, 8.0]), Some([1200.0, 700.0]), 1.0, None).unwrap();
+        #[cfg(target_os = "macos")]
+        assert!(snap.maximized);
+        #[cfg(not(target_os = "macos"))]
+        assert!(!snap.maximized);
+    }
+
+    #[test]
+    fn launch_drops_corner_on_disconnected_monitor_mac_style() {
+        let monitors = [MonitorLayout {
+            rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)),
+            scale_factor: 1.0,
+        }];
+        assert_eq!(
+            launch_position_fix(Os::Mac, [3000.0, 100.0], [1200.0, 800.0], 1.0, 1.0, &monitors),
+            LaunchPositionFix::Drop
+        );
+        assert_eq!(
+            launch_position_fix(Os::Mac, [100.0, 80.0], [1200.0, 800.0], 1.0, 1.0, &monitors),
+            LaunchPositionFix::Unchanged
+        );
+    }
+
+    #[test]
+    fn launch_clamps_disconnected_monitor_on_windows() {
+        let monitors = [
+            MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)), scale_factor: 1.0 },
+            MonitorLayout {
+                rect_px: Rect::from_min_size(Pos2::new(1920.0, 0.0), Vec2::new(1920.0, 1080.0)),
+                scale_factor: 1.0,
+            },
+        ];
+        // A corner that belonged to a monitor to the right of the pair, now disconnected.
+        let fix = launch_position_fix(Os::Windows, [4200.0, 40.0], [1200.0, 800.0], 1.0, 1.0, &monitors);
+        assert!(matches!(fix, LaunchPositionFix::Move(_)));
+        if let LaunchPositionFix::Move(pos) = fix {
+            assert!(pos[0] < 3000.0, "clamped onto a connected display");
+        }
     }
 }

@@ -156,6 +156,7 @@ craft-nightly = { git = "https://github.com/storytold/craft-libs", rev = "dd6328
 craft-update = { git = "https://github.com/storytold/craft-libs", rev = "dd63284c27a3d4592c2f6f7ad2c5c841a018004f" }
 
 eframe = { workspace = true, features = ["links"] }
+winit = { git = "https://github.com/storytold/winit.git", rev = "0dfcec0eb62fda5904137a63a6dd0c3d83295f45" }
 rfd.workspace = true
 # Pictures copied in other apps, for Paste (#263). The clipboard library eframe already uses
 # for text (MIT OR Apache-2.0), with the same features, so no crate is added to the build.

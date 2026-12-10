@@ -684,6 +684,9 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     file_dialog: Option<(&'static str, &'static str, platform::FileAnswer)>,
     pub prefs: prefs::Prefs,
+    /// Remembered corner and size to validate on the first native frame (#862, disconnected monitors).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) main_window_launch_geometry: Option<([f32; 2], [f32; 2])>,
     pub(crate) main_window_snap: Option<crate::window_state::Snapshot>,
     pub show_prefs: bool,
     /// This copy as an AppImage, and its applications menu entry (ADR 0094); `None` elsewhere.
@@ -876,6 +879,8 @@ impl App {
         session.aids = prefs.aids;
         // The editor draws as Animate does: merge drawing, until Object Drawing (J) is switched on.
         session.style.object_drawing = false;
+        #[cfg(not(target_arch = "wasm32"))]
+        let main_window_launch_geometry = crate::window_state::launch_geometry_from_prefs(&prefs, shot_mode);
         let mut app = App {
             #[cfg(not(target_arch = "wasm32"))]
             updates: Default::default(),
@@ -1026,6 +1031,8 @@ impl App {
             file_request: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_dialog: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            main_window_launch_geometry,
             prefs,
             main_window_snap: None,
             show_prefs: false,
@@ -5234,6 +5241,17 @@ impl eframe::App for App {
         let _in_frame = crate::gpu_stage::in_frame(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_file_dialog();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(window) = frame.winit_window() {
+            crate::window_state::apply_launch_position_fix(self, ui.ctx(), window.as_ref());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let native = frame.winit_window().map(|w| crate::window_state::NativeChrome { maximized: w.is_maximized() });
+            crate::window_state::remember(self, ui.ctx(), native);
+        }
+        #[cfg(target_arch = "wasm32")]
+        crate::window_state::remember(self, ui.ctx());
         self.frame(ui);
         // A few frames drawn: the window started (#207).
         crate::startup::frame();
@@ -5294,8 +5312,6 @@ impl App {
             self.s.paint_preview = preview;
             ctx.request_repaint();
         }
-        // Before the updater UI can skip the rest of the frame (#862, restart after install).
-        crate::window_state::remember(self, &ctx);
         #[cfg(not(target_arch = "wasm32"))]
         {
             let safe = crate::updates::safe_to_install(self);
