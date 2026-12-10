@@ -1323,7 +1323,7 @@ pub fn set_unsaved(unsaved: bool) {
 }
 
 /// A picture on the system clipboard, as other apps copy one: 8-bit RGBA rows, top first.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ClipboardImage {
     pub width: u32,
     pub height: u32,
@@ -1353,18 +1353,48 @@ pub fn clipboard_image_id(image: &ClipboardImage) -> ClipboardImageId {
 /// The longest side of a pasted picture, in pixels (a guard against a broken clipboard).
 const CLIPBOARD_IMAGE_SIDE: u32 = 16_384;
 
-/// The picture the system clipboard holds, if it holds one (a screenshot, or pixels copied in a
-/// paint program). `None` in a browser, where the page cannot read the clipboard unasked.
-pub fn clipboard_image() -> Option<ClipboardImage> {
+/// Outcome of reading the system clipboard for a picture.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClipboardImageRead {
+    /// The clipboard was read and does not hold a usable picture.
+    Absent,
+    Present(ClipboardImage),
+    /// The clipboard could not be read; whether a picture is there is unknown.
+    Unavailable,
+}
+
+/// The picture on the system clipboard, distinguishing absence from a read error.
+pub fn read_clipboard_image() -> ClipboardImageRead {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let image = arboard::Clipboard::new().ok()?.get_image().ok()?;
-        let (width, height) = (u32::try_from(image.width).ok()?, u32::try_from(image.height).ok()?);
-        let bytes = usize::try_from(u64::from(width) * u64::from(height) * 4).ok()?;
-        (width > 0 && height > 0 && width <= CLIPBOARD_IMAGE_SIDE && height <= CLIPBOARD_IMAGE_SIDE && image.bytes.len() == bytes).then(|| ClipboardImage { width, height, rgba: image.bytes.into_owned() })
+        fn image_from_arboard(image: arboard::ImageData) -> Option<ClipboardImage> {
+            let (width, height) = (u32::try_from(image.width).ok()?, u32::try_from(image.height).ok()?);
+            let bytes = usize::try_from(u64::from(width) * u64::from(height) * 4).ok()?;
+            (width > 0 && height > 0 && width <= CLIPBOARD_IMAGE_SIDE && height <= CLIPBOARD_IMAGE_SIDE && image.bytes.len() == bytes)
+                .then(|| ClipboardImage { width, height, rgba: image.bytes.into_owned() })
+        }
+        let mut clipboard = match arboard::Clipboard::new() {
+            Ok(c) => c,
+            Err(_) => return ClipboardImageRead::Unavailable,
+        };
+        match clipboard.get_image() {
+            Ok(image) => image_from_arboard(image).map_or(ClipboardImageRead::Absent, ClipboardImageRead::Present),
+            Err(arboard::Error::ContentNotAvailable) => ClipboardImageRead::Absent,
+            Err(_) => ClipboardImageRead::Unavailable,
+        }
     }
     #[cfg(target_arch = "wasm32")]
-    None
+    ClipboardImageRead::Absent
+}
+
+/// The picture the system clipboard holds, if it holds one (a screenshot, or pixels copied in a
+/// paint program). `None` in a browser, where the page cannot read the clipboard unasked, or when
+/// the clipboard cannot be read.
+pub fn clipboard_image() -> Option<ClipboardImage> {
+    match read_clipboard_image() {
+        ClipboardImageRead::Present(image) => Some(image),
+        ClipboardImageRead::Absent | ClipboardImageRead::Unavailable => None,
+    }
 }
 
 /// The text the system clipboard holds, if it holds text.

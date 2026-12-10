@@ -5,6 +5,7 @@ use crate::a11y::Named;
 use crate::theme::{self, T};
 use crate::{autosave, dialogs, keymap, menus, motion_editor, panels, pathtools, platform, prefs, stage, timeline};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use anicraft_engine::{Session, commands};
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
@@ -4219,17 +4220,25 @@ impl App {
         if !self.s.clipboard.is_empty() && note {
             return None;
         }
-        let image = self.system_clipboard_image()?;
-        let id = platform::clipboard_image_id(&image);
-        if let Some(stale) = self.stale_clipboard_image
-            && stale != id
-        {
-            self.stale_clipboard_image = None;
+        match self.read_system_clipboard_image() {
+            platform::ClipboardImageRead::Unavailable => None,
+            platform::ClipboardImageRead::Absent => {
+                self.stale_clipboard_image = None;
+                None
+            }
+            platform::ClipboardImageRead::Present(image) => {
+                let id = platform::clipboard_image_id(&image);
+                if let Some(stale) = self.stale_clipboard_image
+                    && stale != id
+                {
+                    self.stale_clipboard_image = None;
+                }
+                if !self.s.clipboard.is_empty() && self.stale_clipboard_image == Some(id) {
+                    return None;
+                }
+                Some(image)
+            }
         }
-        if !self.s.clipboard.is_empty() && self.stale_clipboard_image == Some(id) {
-            return None;
-        }
-        Some(image)
     }
 
     /// Reads the system clipboard, or the test stand-in when one is set.
@@ -4241,12 +4250,18 @@ impl App {
         platform::clipboard_text()
     }
 
-    fn system_clipboard_image(&self) -> Option<platform::ClipboardImage> {
+    fn read_system_clipboard_image(&self) -> platform::ClipboardImageRead {
         #[cfg(test)]
         if let Some(fake) = &self.clipboard_fake {
-            return fake.image.clone();
+            if fake.image_read_unavailable {
+                return platform::ClipboardImageRead::Unavailable;
+            }
+            return match &fake.image {
+                Some(image) => platform::ClipboardImageRead::Present(image.clone()),
+                None => platform::ClipboardImageRead::Absent,
+            };
         }
-        platform::clipboard_image()
+        platform::read_clipboard_image()
     }
 
     fn system_clipboard_clear(&mut self) {
@@ -4266,7 +4281,11 @@ impl App {
             return;
         }
         self.system_clipboard_clear();
-        self.stale_clipboard_image = self.system_clipboard_image().map(|image| platform::clipboard_image_id(&image));
+        self.stale_clipboard_image = match self.read_system_clipboard_image() {
+            platform::ClipboardImageRead::Present(image) => Some(platform::clipboard_image_id(&image)),
+            platform::ClipboardImageRead::Absent => None,
+            platform::ClipboardImageRead::Unavailable => self.stale_clipboard_image,
+        };
     }
 
     /// Places `image` in the middle of the view as a bitmap, in the Library too (as an image
@@ -4280,7 +4299,9 @@ impl App {
             }
         };
         // The engine imports files: the picture goes through one, removed again at once.
-        let dir = std::env::temp_dir().join(format!("anicraft-paste-{}", std::process::id()));
+        static PASTE_SERIAL: AtomicU64 = AtomicU64::new(0);
+        let serial = PASTE_SERIAL.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("anicraft-paste-{}-{}", std::process::id(), serial));
         // The file's name becomes the bitmap's name in the Library, so it is translated.
         let path = dir.join(format!("{}.png", tr!("Pasted image")));
         if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, png)) {
@@ -5284,6 +5305,8 @@ struct FakeClipboard {
     image: Option<platform::ClipboardImage>,
     /// `clear` leaves the contents as they are: the write never replaced them.
     writes_fail: bool,
+    /// The picture cannot be read, though `image` may still be set.
+    image_read_unavailable: bool,
 }
 
 #[cfg(test)]
@@ -5408,6 +5431,43 @@ mod clipboard_picture_tests {
         fake.image = Some(picture(2));
         fake.text = None;
         assert!(app.newer_system_picture().is_some(), "a different picture copied later is what Paste takes");
+    }
+
+    #[test]
+    fn external_text_clears_the_stale_marker_so_the_same_picture_pastes_later() {
+        let (_ctx, mut app) = copied_shape(true, picture(1));
+        assert!(app.newer_system_picture().is_none(), "the untouched stale picture stays rejected");
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image = None;
+            fake.text = Some("from another app".into());
+        }
+        assert!(app.newer_system_picture().is_none());
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image = Some(picture(1));
+            fake.text = None;
+        }
+        assert!(
+            app.newer_system_picture().is_some(),
+            "the same picture after non-image replacement is a new copy"
+        );
+    }
+
+    #[test]
+    fn a_transient_clipboard_read_keeps_the_stale_marker() {
+        let (_ctx, mut app) = copied_shape(true, picture(1));
+        assert!(app.newer_system_picture().is_none(), "the untouched stale picture stays rejected");
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image_read_unavailable = true;
+        }
+        assert!(app.newer_system_picture().is_none(), "a read error does not clear the marker");
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image_read_unavailable = false;
+        }
+        assert!(app.newer_system_picture().is_none(), "the marker still rejects untouched A");
     }
 
     #[test]
