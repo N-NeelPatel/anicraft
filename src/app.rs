@@ -4264,13 +4264,12 @@ impl App {
         platform::read_clipboard_image()
     }
 
-    fn system_clipboard_clear(&mut self) {
+    fn system_clipboard_clear(&mut self) -> bool {
         #[cfg(test)]
         if let Some(fake) = &mut self.clipboard_fake {
-            fake.clear();
-            return;
+            return fake.clear();
         }
-        let _ = platform::clipboard_clear();
+        platform::clipboard_clear()
     }
 
     /// Copy replaces the system clipboard. A picture that is still there afterwards is
@@ -4280,11 +4279,13 @@ impl App {
             self.stale_clipboard_image = None;
             return;
         }
-        self.system_clipboard_clear();
-        self.stale_clipboard_image = match self.read_system_clipboard_image() {
-            platform::ClipboardImageRead::Present(image) => Some(platform::clipboard_image_id(&image)),
-            platform::ClipboardImageRead::Absent => None,
-            platform::ClipboardImageRead::Unavailable => self.stale_clipboard_image,
+        let prior = self.stale_clipboard_image;
+        let cleared = self.system_clipboard_clear();
+        self.stale_clipboard_image = match (cleared, self.read_system_clipboard_image()) {
+            (_, platform::ClipboardImageRead::Present(image)) => Some(platform::clipboard_image_id(&image)),
+            (true, platform::ClipboardImageRead::Absent | platform::ClipboardImageRead::Unavailable) => None,
+            (false, platform::ClipboardImageRead::Absent) => None,
+            (false, platform::ClipboardImageRead::Unavailable) => prior,
         };
     }
 
@@ -4299,12 +4300,9 @@ impl App {
             }
         };
         // The engine imports files: the picture goes through one, removed again at once.
-        static PASTE_SERIAL: AtomicU64 = AtomicU64::new(0);
-        let serial = PASTE_SERIAL.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("anicraft-paste-{}-{}", std::process::id(), serial));
-        // The file's name becomes the bitmap's name in the Library, so it is translated.
-        let path = dir.join(format!("{}.png", tr!("Pasted image")));
-        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, png)) {
+        let scratch = PasteScratch::new();
+        let path = scratch.png_path();
+        if let Err(e) = std::fs::create_dir_all(&scratch.dir).and_then(|()| std::fs::write(&path, png)) {
             self.status_err(tr!("The copied picture could not be pasted: {error}", error = e.to_string()));
             return;
         }
@@ -4312,8 +4310,6 @@ impl App {
         if self.run("file.drop", json!({"paths": [path.display().to_string()], "to": "stage", "x": c.x, "y": c.y})).is_some() {
             self.status_ok(tr!("Pasted the copied picture ({w} × {h} px) — {undo} to undo", w = image.width, h = image.height, undo = self.undo_key()));
         }
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_dir(&dir);
     }
 
     /// The stage point at the centre of the visible canvas.
@@ -5054,6 +5050,30 @@ impl eframe::App for App {
     }
 }
 
+/// One temporary folder per picture paste; removed on drop after import or a failed write.
+struct PasteScratch {
+    dir: PathBuf,
+}
+
+impl PasteScratch {
+    fn new() -> Self {
+        static PASTE_SERIAL: AtomicU64 = AtomicU64::new(0);
+        let serial = PASTE_SERIAL.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("anicraft-paste-{}-{}", std::process::id(), serial));
+        Self { dir }
+    }
+
+    fn png_path(&self) -> PathBuf {
+        self.dir.join(format!("{}.png", tr!("Pasted image")))
+    }
+}
+
+impl Drop for PasteScratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 impl App {
     /// The file dialog's answer, once given, runs its command (through `request`: it may ask first).
     #[cfg(not(target_arch = "wasm32"))]
@@ -5311,12 +5331,13 @@ struct FakeClipboard {
 
 #[cfg(test)]
 impl FakeClipboard {
-    fn clear(&mut self) {
+    fn clear(&mut self) -> bool {
         if self.writes_fail {
-            return;
+            return false;
         }
         self.text = None;
         self.image = None;
+        true
     }
 }
 
@@ -5452,6 +5473,45 @@ mod clipboard_picture_tests {
             app.newer_system_picture().is_some(),
             "the same picture after non-image replacement is a new copy"
         );
+    }
+
+    #[test]
+    fn a_successful_clear_retires_the_marker_when_the_read_fails() {
+        let (_ctx, mut app) = copied_shape(true, picture(1));
+        assert!(app.newer_system_picture().is_none(), "the untouched stale picture stays rejected");
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.writes_fail = false;
+            fake.image = Some(picture(1));
+            fake.image_read_unavailable = true;
+        }
+        app.note_copied_on_system_clipboard();
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image_read_unavailable = false;
+            fake.image = Some(picture(1));
+            fake.text = None;
+        }
+        assert!(
+            app.newer_system_picture().is_some(),
+            "a successful clear retires the old marker even when the read fails"
+        );
+    }
+
+    #[test]
+    fn a_failed_clear_keeps_the_marker_when_the_read_fails() {
+        let (_ctx, mut app) = copied_shape(true, picture(1));
+        assert!(app.newer_system_picture().is_none(), "the untouched stale picture stays rejected");
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image_read_unavailable = true;
+        }
+        app.note_copied_on_system_clipboard();
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image_read_unavailable = false;
+        }
+        assert!(app.newer_system_picture().is_none(), "the marker still rejects untouched A");
     }
 
     #[test]
