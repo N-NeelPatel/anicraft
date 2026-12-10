@@ -5243,7 +5243,15 @@ impl eframe::App for App {
         self.poll_file_dialog();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(window) = frame.winit_window() {
-            crate::window_state::apply_launch_position_fix(self, ui.ctx(), window.as_ref());
+            let monitors: Vec<_> = window
+                .available_monitors()
+                .map(|m| {
+                    let p = m.position();
+                    let s = m.size();
+                    crate::window_state::monitor_layout(p.x as f32, p.y as f32, s.width as f32, s.height as f32, m.scale_factor() as f32)
+                })
+                .collect();
+            crate::window_state::apply_launch_position_fix(self, ui.ctx(), &monitors, window.scale_factor() as f32);
         }
         #[cfg(not(target_arch = "wasm32"))]
         {

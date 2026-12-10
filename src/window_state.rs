@@ -234,24 +234,18 @@ fn macos_window_fills_monitor(vp: &ViewportInfo) -> bool {
     inner.width() >= mon.x - 2.0 && inner.height() >= mon.y - 2.0
 }
 
+/// One display from winit (`app.rs` collects these; no direct `winit` dep here).
+pub(crate) fn monitor_layout(min_x: f32, min_y: f32, width: f32, height: f32, scale_factor: f32) -> MonitorLayout {
+    MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(min_x, min_y), Vec2::new(width, height)), scale_factor }
+}
+
 /// After the native window exists: clamp a remembered corner to connected monitors (egui-winit).
 #[cfg(not(target_arch = "wasm32"))]
-pub fn apply_launch_position_fix(app: &mut App, ctx: &egui::Context, window: &winit::window::Window) {
+pub fn apply_launch_position_fix(app: &mut App, ctx: &egui::Context, monitors: &[MonitorLayout], window_scale: f32) {
     let Some((saved_pos, inner_size)) = app.main_window_launch_geometry.take() else {
         return;
     };
-    let monitors: Vec<MonitorLayout> = window
-        .available_monitors()
-        .map(|m| {
-            let p = m.position();
-            let s = m.size();
-            MonitorLayout {
-                rect_px: Rect::from_min_size(Pos2::new(p.x as f32, p.y as f32), Vec2::new(s.width as f32, s.height as f32)),
-                scale_factor: m.scale_factor() as f32,
-            }
-        })
-        .collect();
-    let fix = launch_position_fix(platform::OS, saved_pos, inner_size, window.scale_factor() as f32, ctx.zoom_factor(), &monitors);
+    let fix = launch_position_fix(platform::OS, saved_pos, inner_size, window_scale, ctx.zoom_factor(), monitors);
     match fix {
         LaunchPositionFix::Unchanged => {}
         LaunchPositionFix::Move(pos) => {
@@ -529,6 +523,18 @@ mod tests {
         );
         assert_eq!(
             launch_position_fix(Os::Mac, [100.0, 80.0], [1200.0, 800.0], 1.0, 1.0, &monitors),
+            LaunchPositionFix::Unchanged
+        );
+    }
+
+    #[test]
+    fn launch_leaves_on_screen_position_unchanged_on_linux_x11() {
+        let monitors = [MonitorLayout {
+            rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)),
+            scale_factor: 1.0,
+        }];
+        assert_eq!(
+            launch_position_fix(Os::Linux, [100.0, 80.0], [1200.0, 800.0], 1.0, 1.0, &monitors),
             LaunchPositionFix::Unchanged
         );
     }
