@@ -37,58 +37,48 @@ pub(crate) enum LaunchPositionFix {
     Drop,
 }
 
-/// Decides whether a saved logical position is still on a connected monitor (testable).
+/// Decides whether a saved native-logical position is still on a connected monitor (testable).
 pub(crate) fn launch_position_fix(
     os: Os,
-    saved_pos_logical: [f32; 2],
-    inner_size_points: [f32; 2],
+    saved_pos_native: [f32; 2],
+    inner_size_native: [f32; 2],
     window_scale: f32,
-    interface_zoom: f32,
     monitors: &[MonitorLayout],
 ) -> LaunchPositionFix {
-    if monitors.is_empty() || !saved_pos_logical[0].is_finite() || !saved_pos_logical[1].is_finite() {
+    if monitors.is_empty() || !saved_pos_native[0].is_finite() || !saved_pos_native[1].is_finite() {
         return LaunchPositionFix::Drop;
     }
-    let pos_logical = Pos2::new(saved_pos_logical[0], saved_pos_logical[1]);
-    let size_pts = Vec2::new(inner_size_points[0], inner_size_points[1]);
+    let pos_native = Pos2::new(saved_pos_native[0], saved_pos_native[1]);
+    let size_native = Vec2::new(inner_size_native[0], inner_size_native[1]);
     match os {
         Os::Windows => {
-            let before_px = logical_to_outer_px(pos_logical, interface_zoom, window_scale);
+            let scale = points_scale(window_scale);
+            let before_px = Pos2::new(pos_native.x * scale, pos_native.y * scale);
             let mut pos_px = before_px;
-            clamp_pos_to_monitors(interface_zoom, size_pts, monitors, &mut pos_px);
+            clamp_pos_to_monitors_native(size_native, monitors, &mut pos_px);
             if (before_px.x - pos_px.x).abs() < 0.5 && (before_px.y - pos_px.y).abs() < 0.5 {
                 LaunchPositionFix::Unchanged
             } else {
-                let p = outer_px_to_logical(pos_px, interface_zoom, window_scale);
+                let p = Pos2::new(pos_px.x / scale, pos_px.y / scale);
                 LaunchPositionFix::Move([p.x, p.y])
             }
         }
         Os::Mac | Os::Linux | Os::Other => {
-            let on_screen = monitors.iter().any(|m| m.rect_points().contains(pos_logical));
+            let on_screen = monitors.iter().any(|m| m.rect_points().contains(pos_native));
             if on_screen { LaunchPositionFix::Unchanged } else { LaunchPositionFix::Drop }
         }
         Os::Web => LaunchPositionFix::Unchanged,
     }
 }
 
-fn logical_to_outer_px(pos: Pos2, interface_zoom: f32, window_scale: f32) -> Pos2 {
-    let z = points_scale(interface_zoom) * points_scale(window_scale);
-    Pos2::new(pos.x * z, pos.y * z)
-}
-
-fn outer_px_to_logical(pos: Pos2, interface_zoom: f32, window_scale: f32) -> Pos2 {
-    let z = points_scale(interface_zoom) * points_scale(window_scale);
-    Pos2::new(pos.x / z, pos.y / z)
-}
-
-/// Mirrors `egui_winit::window_settings::clamp_pos_to_monitors` for saved launch geometry.
-fn clamp_pos_to_monitors(interface_zoom: f32, window_size_pts: Vec2, monitors: &[MonitorLayout], position_px: &mut Pos2) {
-    let Some(active) = find_active_monitor(interface_zoom, window_size_pts, position_px, monitors) else {
+/// Mirrors `egui_winit::window_settings::clamp_pos_to_monitors` at interface zoom 1 (startup).
+fn clamp_pos_to_monitors_native(window_size_native: Vec2, monitors: &[MonitorLayout], position_px: &mut Pos2) {
+    let Some(active) = find_active_monitor_native(window_size_native, position_px, monitors) else {
         return;
     };
-    let window_size_px = window_size_pts * (interface_zoom * active.scale_factor)
+    let window_size_px = window_size_native * active.scale_factor
         + if cfg!(target_os = "windows") {
-            Vec2::new(0.0, 32.0 * interface_zoom * active.scale_factor)
+            Vec2::new(0.0, 32.0 * active.scale_factor)
         } else {
             Vec2::ZERO
         };
@@ -97,11 +87,11 @@ fn clamp_pos_to_monitors(interface_zoom: f32, window_size_pts: Vec2, monitors: &
     *position_px = position_px.clamp(monitor_rect.min, max_pos);
 }
 
-fn find_active_monitor(interface_zoom: f32, window_size_pts: Vec2, position_px: &Pos2, monitors: &[MonitorLayout]) -> Option<MonitorLayout> {
+fn find_active_monitor_native(window_size_native: Vec2, position_px: &Pos2, monitors: &[MonitorLayout]) -> Option<MonitorLayout> {
     let mut active = *monitors.first()?;
     let mut best_overlap = 0.0_f32;
     for monitor in monitors {
-        let window_size_px = window_size_pts * (interface_zoom * monitor.scale_factor);
+        let window_size_px = window_size_native * monitor.scale_factor;
         let window_rect = Rect::from_min_size(*position_px, window_size_px);
         let overlap = window_rect.intersect(monitor.rect_px).area();
         if best_overlap < overlap {
@@ -128,19 +118,19 @@ fn points_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }
 }
 
-/// Viewport rectangles arrive in interface zoom–scaled points; store native-logical values.
-fn unscale_xy([x, y]: [f32; 2], scale: f32) -> [f32; 2] {
-    let s = points_scale(scale);
-    [x / s, y / s]
+/// Viewport rectangles are in egui points (`physical / (zoom × native_ppp)`); prefs use values for `ViewportBuilder` at startup zoom 1 (`create_winit_window_attributes` multiplies by zoom again).
+fn native_logical_from_viewport_points([x, y]: [f32; 2], interface_zoom: f32) -> [f32; 2] {
+    let z = points_scale(interface_zoom);
+    [x * z, y * z]
 }
 
-fn rect_size(rect: Rect, scale: f32) -> [f32; 2] {
-    let [w, h] = unscale_xy([rect.width(), rect.height()], scale);
+fn rect_size(rect: Rect, interface_zoom: f32) -> [f32; 2] {
+    let [w, h] = native_logical_from_viewport_points([rect.width(), rect.height()], interface_zoom);
     [w.round(), h.round()]
 }
 
-fn rect_origin(rect: Rect, scale: f32) -> [f32; 2] {
-    let [x, y] = unscale_xy([rect.min.x, rect.min.y], scale);
+fn rect_origin(rect: Rect, interface_zoom: f32) -> [f32; 2] {
+    let [x, y] = native_logical_from_viewport_points([rect.min.x, rect.min.y], interface_zoom);
     [x.round(), y.round()]
 }
 
@@ -259,12 +249,15 @@ pub fn apply_launch_position_fix(app: &mut App, ctx: &egui::Context, monitors: &
     let Some((saved_pos, inner_size)) = app.main_window_launch_geometry.take() else {
         return;
     };
-    let fix = launch_position_fix(platform::OS, saved_pos, inner_size, window_scale, ctx.zoom_factor(), monitors);
+    let fix = launch_position_fix(platform::OS, saved_pos, inner_size, window_scale, monitors);
+    let interface_zoom = points_scale(ctx.zoom_factor());
     match fix {
         LaunchPositionFix::Unchanged => {}
-        LaunchPositionFix::Move(pos) => {
-            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(pos[0], pos[1])));
-            app.prefs.main_window_pos = Some(pos);
+        LaunchPositionFix::Move(native_pos) => {
+            // `ViewportCommand::OuterPosition` is in egui points (`egui-winit` multiplies by pixels_per_point).
+            let cmd = Pos2::new(native_pos[0] / interface_zoom, native_pos[1] / interface_zoom);
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(cmd));
+            app.prefs.main_window_pos = Some(native_pos);
         }
         LaunchPositionFix::Drop => {
             if let Some(cmd) = egui::ViewportCommand::center_on_screen(ctx) {
@@ -416,10 +409,16 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_unscales_by_interface_zoom() {
-        let snap = snapshot_from_viewport(&vp([1280.0, 752.0], [40.0, 24.0], Some(false), Some(false), None), None, true, None, None, 0.8, None).unwrap();
-        assert_eq!(snap.size, [1600.0, 940.0]);
-        assert_eq!(snap.pos, Some([50.0, 30.0]));
+    fn snapshot_stores_viewport_times_zoom_for_viewport_builder() {
+        let z = 0.8_f32;
+        let inner = [1280.0_f32, 752.0];
+        let outer = [40.0_f32, 24.0];
+        let snap = snapshot_from_viewport(&vp(inner, outer, Some(false), Some(false), None), None, true, None, None, z, None).unwrap();
+        assert_eq!(snap.size, native_logical_from_viewport_points([inner[0], inner[1]], z).map(|v| v.round()));
+        assert_eq!(
+            snap.pos,
+            Some(native_logical_from_viewport_points(outer, z).map(|v| v.round())),
+        );
     }
 
     #[test]
@@ -532,11 +531,11 @@ mod tests {
             scale_factor: 1.0,
         }];
         assert_eq!(
-            launch_position_fix(Os::Mac, [3000.0, 100.0], [1200.0, 800.0], 1.0, 1.0, &monitors),
+            launch_position_fix(Os::Mac, [3000.0, 100.0], [1200.0, 800.0], 1.0, &monitors),
             LaunchPositionFix::Drop
         );
         assert_eq!(
-            launch_position_fix(Os::Mac, [100.0, 80.0], [1200.0, 800.0], 1.0, 1.0, &monitors),
+            launch_position_fix(Os::Mac, [100.0, 80.0], [1200.0, 800.0], 1.0, &monitors),
             LaunchPositionFix::Unchanged
         );
     }
@@ -548,7 +547,7 @@ mod tests {
             scale_factor: 1.0,
         }];
         assert_eq!(
-            launch_position_fix(Os::Linux, [100.0, 80.0], [1200.0, 800.0], 1.0, 1.0, &monitors),
+            launch_position_fix(Os::Linux, [100.0, 80.0], [1200.0, 800.0], 1.0, &monitors),
             LaunchPositionFix::Unchanged
         );
     }
@@ -563,10 +562,23 @@ mod tests {
             },
         ];
         // A corner that belonged to a monitor to the right of the pair, now disconnected.
-        let fix = launch_position_fix(Os::Windows, [4200.0, 40.0], [1200.0, 800.0], 1.0, 1.0, &monitors);
+        let fix = launch_position_fix(Os::Windows, [4200.0, 40.0], [1200.0, 800.0], 1.0, &monitors);
         assert!(matches!(fix, LaunchPositionFix::Move(_)));
         if let LaunchPositionFix::Move(pos) = fix {
             assert!(pos[0] < 3000.0, "clamped onto a connected display");
         }
+    }
+
+    #[test]
+    fn windows_launch_unchanged_when_saved_geometry_fits_native_scale() {
+        let monitors = [MonitorLayout {
+            rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)),
+            scale_factor: 1.0,
+        }];
+        // 1920×1080 @ scale 1; saved native-logical [500, 100] + 1200×700 (session may use interface zoom 1.25).
+        assert_eq!(
+            launch_position_fix(Os::Windows, [500.0, 100.0], [1200.0, 700.0], 1.0, &monitors),
+            LaunchPositionFix::Unchanged,
+        );
     }
 }
