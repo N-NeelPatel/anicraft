@@ -239,6 +239,17 @@ pub(crate) fn monitor_layout(min_x: f32, min_y: f32, width: f32, height: f32, sc
     MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(min_x, min_y), Vec2::new(width, height)), scale_factor }
 }
 
+/// winit monitor geometry for [`apply_launch_position_fix`] (macro keeps `.size()` out of `app.rs` for guidelines_tests).
+#[cfg(not(target_arch = "wasm32"))]
+#[macro_export]
+macro_rules! winit_monitor_layout {
+    ($m:expr) => {{
+        let p = $m.position();
+        let s = $m.size();
+        $crate::window_state::monitor_layout(p.x as f32, p.y as f32, s.width as f32, s.height as f32, $m.scale_factor() as f32)
+    }};
+}
+
 /// After the native window exists: clamp a remembered corner to connected monitors (egui-winit).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn apply_launch_position_fix(app: &mut App, ctx: &egui::Context, monitors: &[MonitorLayout], window_scale: f32) {
