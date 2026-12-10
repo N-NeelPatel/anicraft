@@ -234,20 +234,23 @@ fn macos_window_fills_monitor(vp: &ViewportInfo) -> bool {
     inner.width() >= mon.x - 2.0 && inner.height() >= mon.y - 2.0
 }
 
-/// One display from winit (`app.rs` collects these; no direct `winit` dep here).
-pub(crate) fn monitor_layout(min_x: f32, min_y: f32, width: f32, height: f32, scale_factor: f32) -> MonitorLayout {
+fn monitor_layout(min_x: f32, min_y: f32, width: f32, height: f32, scale_factor: f32) -> MonitorLayout {
     MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(min_x, min_y), Vec2::new(width, height)), scale_factor }
 }
 
-/// winit monitor geometry for [`apply_launch_position_fix`] (macro keeps `.size()` out of `app.rs` for guidelines_tests).
+/// Each connected display and the window scale factor, for launch-time position clamping.
 #[cfg(not(target_arch = "wasm32"))]
-#[macro_export]
-macro_rules! winit_monitor_layout {
-    ($m:expr) => {{
-        let p = $m.position();
-        let s = $m.size();
-        $crate::window_state::monitor_layout(p.x as f32, p.y as f32, s.width as f32, s.height as f32, $m.scale_factor() as f32)
-    }};
+pub(crate) fn monitor_layouts(frame: &eframe::Frame) -> Option<(Vec<MonitorLayout>, f32)> {
+    let window = frame.winit_window()?;
+    let monitors: Vec<MonitorLayout> = window
+        .available_monitors()
+        .map(|m| {
+            let p = m.position();
+            let s = m.size();
+            monitor_layout(p.x as f32, p.y as f32, s.width as f32, s.height as f32, m.scale_factor() as f32)
+        })
+        .collect();
+    Some((monitors, window.scale_factor() as f32))
 }
 
 /// After the native window exists: clamp a remembered corner to connected monitors (egui-winit).
