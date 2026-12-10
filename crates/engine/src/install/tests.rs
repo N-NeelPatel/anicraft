@@ -83,6 +83,7 @@ fn settings_dir_uses_portable_data_or_the_profile_folder() {
     );
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn write_probes_in_the_same_folder_use_distinct_paths() {
     let dir = std::env::temp_dir().join(format!("anicraft-write-probe-{}", std::process::id()));
@@ -92,5 +93,36 @@ fn write_probes_in_the_same_folder_use_distinct_paths() {
     assert_ne!(first, second);
     writable(&dir).unwrap();
     writable(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn writable_retries_when_a_stale_probe_file_blocks_the_first_name() {
+    let dir = std::env::temp_dir().join(format!("anicraft-writable-retry-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let stale = dir.join(".anicraft-stale-probe");
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&stale).unwrap();
+    let mut picks = 0usize;
+    let ok = super::writable_inner(&dir, |d| {
+        picks += 1;
+        if picks == 1 { stale.clone() } else { d.join(format!(".anicraft-write-ok-{picks}")) }
+    });
+    assert!(ok.is_ok(), "{ok:?}");
+    assert!(picks >= 2, "expected a retry after AlreadyExists, got {picks} picks");
+    let _ = std::fs::remove_file(&stale);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn writable_succeeds_when_an_old_probe_file_is_left_in_the_folder() {
+    let dir = std::env::temp_dir().join(format!("anicraft-writable-stale-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let leftover = super::write_probe_path(&dir);
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&leftover).unwrap();
+    writable(&dir).unwrap();
+    assert!(leftover.exists(), "writable must not delete unrelated probe files");
+    let _ = std::fs::remove_file(&leftover);
     let _ = std::fs::remove_dir_all(&dir);
 }

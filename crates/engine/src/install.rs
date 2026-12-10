@@ -3,8 +3,11 @@
 //! (`anicraft_cli::control::settings_dir`).
 
 use std::path::{Path, PathBuf};
+
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(not(target_arch = "wasm32"))]
 static WRITE_PROBE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// The file that makes a copy of AniCraft portable (ADR 0094).
@@ -125,17 +128,35 @@ pub fn appimage_from_env(is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn write_probe_path(dir: &Path) -> PathBuf {
     let seq = WRITE_PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
-    dir.join(format!(".anicraft-write-probe-{}-{seq}", std::process::id()))
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    dir.join(format!(".anicraft-write-probe-{}-{seq}-{nanos}", std::process::id()))
 }
 
 /// Whether `dir` can be made and written to (an exclusive probe file, removed again).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn writable(dir: &Path) -> Result<(), String> {
+    writable_inner(dir, |d| write_probe_path(d))
+}
+
+/// [`writable`], with a custom probe path for each attempt (tests simulate stale files).
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn writable_inner(dir: &Path, mut next_probe: impl FnMut(&Path) -> PathBuf) -> Result<(), String> {
+    use std::io::ErrorKind;
+    const TRIES: usize = 16;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let probe = write_probe_path(dir);
-    std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&probe);
-    Ok(())
+    for _ in 0..TRIES {
+        let probe = next_probe(dir);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+            Ok(file) => {
+                drop(file);
+                let _ = std::fs::remove_file(&probe);
+                return Ok(());
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err(format!("could not create a write probe in {}", dir.display()))
 }
 
 /// This process's settings folder, using the same rule as the shell's `platform::config_dir`.
