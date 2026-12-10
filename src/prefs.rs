@@ -198,6 +198,11 @@ pub struct Prefs {
     /// Where the Test Movie window was last, in points (its top-left corner); `None` until it
     /// has been opened where the system says where windows are.
     pub test_movie_pos: Option<[f32; 2]>,
+    pub main_window_pos: Option<[f32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main_window_size: Option<[f32; 2]>,
+    pub main_window_maximized: bool,
+    pub main_window_fullscreen: bool,
     /// Window › Workspace (ADR 0075): the workspace in use, each one's arrangement of the
     /// panels, and your own saved ones.
     #[serde(deserialize_with = "crate::dock::lenient_workspaces")]
@@ -290,6 +295,10 @@ impl Default for Prefs {
             filter_presets_hidden: Vec::new(),
             test_movie_window: true,
             test_movie_pos: None,
+            main_window_pos: None,
+            main_window_size: None,
+            main_window_maximized: false,
+            main_window_fullscreen: false,
             workspaces: crate::dock::Workspaces::default(),
             aids: Default::default(),
             sound_volume: 1.0,
@@ -428,6 +437,11 @@ impl Prefs {
         self.filter_presets.restore_hidden(&self.filter_presets_hidden);
         self.filter_presets_hidden = self.filter_presets.hidden().to_vec();
         self.test_movie_pos = self.test_movie_pos.filter(|[x, y]| x.is_finite() && y.is_finite() && x.abs() < 1e5 && y.abs() < 1e5);
+        self.main_window_pos = self.main_window_pos.filter(|[x, y]| x.is_finite() && y.is_finite() && x.abs() < 1e5 && y.abs() < 1e5);
+        self.main_window_size = self.main_window_size.filter(|[w, h]| {
+            use crate::window_state::MIN_INNER;
+            w.is_finite() && h.is_finite() && *w >= MIN_INNER[0] && *h >= MIN_INNER[1] && w.abs() < 1e5 && h.abs() < 1e5
+        });
         self
     }
 
@@ -691,6 +705,8 @@ mod tests {
         assert_eq!((p.test_movie_window, p.test_movie_pos), (false, Some([120.5, 80.0])));
         assert_eq!(Prefs::from_json(r#"{"test_movie_pos": [1e9, 0]}"#).test_movie_pos, None);
         assert_eq!(Prefs::from_json(&serde_json::to_string(&p).unwrap()), p, "both survive saving");
+        let p = Prefs::from_json(r#"{"ui_scale": 1.25}"#);
+        assert!(p.main_window_pos.is_none() && p.main_window_size.is_none() && !p.main_window_maximized && !p.main_window_fullscreen);
         let p = Prefs::from_json(r#"{"recent": [{"path": "b.anicraft"}, {"path": "a.anicraft", "pinned": true}, {"path": "b.anicraft"}]}"#);
         let paths: Vec<_> = p.recent.entries().iter().map(|e| (e.path.display().to_string(), e.pinned)).collect();
         assert_eq!(paths, [("a.anicraft".to_string(), true), ("b.anicraft".to_string(), false)]);

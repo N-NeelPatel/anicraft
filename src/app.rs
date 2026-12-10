@@ -684,6 +684,7 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     file_dialog: Option<(&'static str, &'static str, platform::FileAnswer)>,
     pub prefs: prefs::Prefs,
+    pub(crate) main_window_snap: Option<crate::window_state::Snapshot>,
     pub show_prefs: bool,
     /// This copy as an AppImage, and its applications menu entry (ADR 0094); `None` elsewhere.
     pub desktop: Option<crate::desktop_ui::Desktop>,
@@ -1026,6 +1027,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             file_dialog: None,
             prefs,
+            main_window_snap: None,
             show_prefs: false,
             desktop: None,
             prefs_to_about: false,
@@ -5206,6 +5208,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // The Test Movie window's place, for next time (ADR 0062).
         crate::test_movie::remember_place(self);
+        crate::window_state::remember_cached(self);
         // And the floating panels' windows (ADR 0075).
         crate::dock_ui::remember(self);
         // Every open document (ADR 0112): unsaved work nobody decided about is kept for the
@@ -5397,6 +5400,7 @@ impl App {
             // Take the dirty-tab snapshot only after the pass's document edits.
             crate::tabs::tick(self, &ctx);
         }
+        crate::window_state::remember(self, &ctx);
     }
 
     fn guard_native_close(&mut self, ctx: &egui::Context) -> bool {
