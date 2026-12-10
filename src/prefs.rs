@@ -198,10 +198,16 @@ pub struct Prefs {
     /// Where the Test Movie window was last, in points (its top-left corner); `None` until it
     /// has been opened where the system says where windows are.
     pub test_movie_pos: Option<[f32; 2]>,
+    /// Where the main window was last, in points (its outer top-left corner); `None` until it
+    /// has been placed where the system reports window positions (not on Wayland).
     pub main_window_pos: Option<[f32; 2]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The main window's inner size in points when it was last in a normal (not maximized or
+    /// fullscreen) state; `None` until then.
     pub main_window_size: Option<[f32; 2]>,
+    /// The main window was maximized when AniCraft last quit (the normal size and place above are
+    /// restored when the user un-maximizes).
     pub main_window_maximized: bool,
+    /// The main window was in borderless fullscreen when AniCraft last quit.
     pub main_window_fullscreen: bool,
     /// Window › Workspace (ADR 0075): the workspace in use, each one's arrangement of the
     /// panels, and your own saved ones.

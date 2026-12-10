@@ -6,6 +6,7 @@ use crate::app::App;
 use crate::platform;
 use crate::prefs::Prefs;
 
+/// Default inner size when nothing is remembered (`main.rs` used this before #862).
 pub const DEFAULT_INNER: [f32; 2] = [1600.0, 940.0];
 pub const MIN_INNER: [f32; 2] = [960.0, 600.0];
 
@@ -17,41 +18,47 @@ pub(crate) struct Snapshot {
     fullscreen: bool,
 }
 
+/// Builds the root viewport from saved preferences (defaults when nothing usable is stored).
 pub fn viewport_from_prefs(prefs: &Prefs, title: impl Into<String>) -> egui::ViewportBuilder {
-    let mut b = egui::ViewportBuilder::default().with_title(title.into()).with_inner_size(DEFAULT_INNER).with_min_inner_size(MIN_INNER);
-    if prefs.main_window_fullscreen {
-        return b.with_fullscreen(true);
-    }
-    if prefs.main_window_maximized {
-        return b.with_maximized(true);
-    }
-    if let Some(size) = prefs.main_window_size {
-        b = b.with_inner_size(size);
-    }
+    let size = prefs.main_window_size.unwrap_or(DEFAULT_INNER);
+    let mut b = egui::ViewportBuilder::default().with_title(title.into()).with_inner_size(size).with_min_inner_size(MIN_INNER);
     if let Some(pos) = prefs.main_window_pos
         && platform::window_positions()
         && let Some(at) = platform::usable_position(pos, None)
     {
         b = b.with_position(at);
     }
+    if prefs.main_window_fullscreen {
+        b = b.with_fullscreen(true);
+    } else if prefs.main_window_maximized {
+        b = b.with_maximized(true);
+    }
     b
 }
 
-pub fn snapshot_from_viewport(vp: &ViewportInfo, keep_pos: bool, prior_pos: Option<[f32; 2]>) -> Option<Snapshot> {
+/// Reads the main window from viewport info. `None` when minimized or the size is unknown.
+///
+/// While maximized or fullscreen, `normal_pos` and `normal_size` are kept as the remembered
+/// normal window geometry (not the chrome-expanded rectangle).
+pub fn snapshot_from_viewport(vp: &ViewportInfo, keep_pos: bool, normal_pos: Option<[f32; 2]>, normal_size: Option<[f32; 2]>) -> Option<Snapshot> {
     if vp.minimized == Some(true) {
         return None;
+    }
+    let maximized = vp.maximized.unwrap_or(false);
+    let fullscreen = vp.fullscreen.unwrap_or(false);
+    if maximized || fullscreen {
+        return Some(Snapshot { pos: normal_pos, size: normal_size.unwrap_or(DEFAULT_INNER), maximized, fullscreen });
     }
     let inner = vp.inner_rect?;
     if inner.width() <= 0.0 || inner.height() <= 0.0 {
         return None;
     }
     let size = [inner.width().round(), inner.height().round()];
-    let pos = if keep_pos { vp.outer_rect.map(|r| [r.min.x.round(), r.min.y.round()]) } else { prior_pos };
-    let maximized = vp.maximized.unwrap_or(false);
-    let fullscreen = vp.fullscreen.unwrap_or(false);
-    Some(Snapshot { pos, size, maximized, fullscreen })
+    let pos = if keep_pos { vp.outer_rect.map(|r| [r.min.x.round(), r.min.y.round()]) } else { normal_pos };
+    Some(Snapshot { pos, size, maximized: false, fullscreen: false })
 }
 
+/// Writes a snapshot into preferences when it differs from what is already stored (memory only).
 pub fn apply_snapshot(prefs: &mut Prefs, snap: Snapshot) -> bool {
     let same = prefs.main_window_pos == snap.pos
         && prefs.main_window_size == Some(snap.size)
@@ -67,29 +74,29 @@ pub fn apply_snapshot(prefs: &mut Prefs, snap: Snapshot) -> bool {
     true
 }
 
+/// Updates the in-memory snapshot each frame; prefs are written on exit (`remember_cached`).
 pub fn remember(app: &mut App, ctx: &egui::Context) {
     if app.shot.is_some() {
         return;
     }
     let keep_pos = platform::window_positions();
-    let prior = app.prefs.main_window_pos;
-    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), keep_pos, prior)) else { return };
+    let normal_pos = app.prefs.main_window_pos;
+    let normal_size = app.prefs.main_window_size;
+    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), keep_pos, normal_pos, normal_size)) else { return };
+    if app.main_window_snap == Some(snap) {
+        return;
+    }
     app.main_window_snap = Some(snap);
-    persist_snapshot(app, snap);
+    apply_snapshot(&mut app.prefs, snap);
 }
 
+/// When AniCraft quits: persist the main window state (not in screenshot runs).
 pub fn remember_cached(app: &mut App) {
     if app.shot.is_some() {
         return;
     }
     let Some(snap) = app.main_window_snap else { return };
-    persist_snapshot(app, snap);
-}
-
-fn persist_snapshot(app: &mut App, snap: Snapshot) {
-    if !apply_snapshot(&mut app.prefs, snap) {
-        return;
-    }
+    apply_snapshot(&mut app.prefs, snap);
     if let Err(e) = app.prefs.save() {
         app.status_err(tr!("Could not save preferences: {e}", e = e));
     }
@@ -134,19 +141,25 @@ mod tests {
     }
 
     #[test]
-    fn launch_restores_maximized_and_fullscreen() {
-        let p = Prefs { main_window_fullscreen: true, ..Default::default() };
-        assert_eq!(viewport_from_prefs(&p, "AniCraft").fullscreen, Some(true));
-        let p = Prefs { main_window_maximized: true, ..Default::default() };
-        assert_eq!(viewport_from_prefs(&p, "AniCraft").maximized, Some(true));
-    }
-
-    #[test]
-    fn launch_uses_saved_place_when_on_screen() {
-        let p = Prefs { main_window_size: Some([1200.0, 700.0]), main_window_pos: Some([80.0, 60.0]), ..Default::default() };
+    fn launch_applies_normal_geometry_before_maximized() {
+        let p = Prefs {
+            main_window_size: Some([1200.0, 700.0]),
+            main_window_pos: Some([80.0, 60.0]),
+            main_window_maximized: true,
+            ..Default::default()
+        };
         let b = viewport_from_prefs(&p, "AniCraft");
         assert_eq!(b.inner_size, Some(Vec2::new(1200.0, 700.0)));
         assert_eq!(b.position, Some(Pos2::new(80.0, 60.0)));
+        assert_eq!(b.maximized, Some(true));
+    }
+
+    #[test]
+    fn launch_applies_normal_geometry_before_fullscreen() {
+        let p = Prefs { main_window_size: Some([1100.0, 650.0]), main_window_fullscreen: true, ..Default::default() };
+        let b = viewport_from_prefs(&p, "AniCraft");
+        assert_eq!(b.inner_size, Some(Vec2::new(1100.0, 650.0)));
+        assert_eq!(b.fullscreen, Some(true));
     }
 
     #[test]
@@ -160,18 +173,46 @@ mod tests {
     #[test]
     fn snapshot_skips_minimized() {
         let vp = ViewportInfo { minimized: Some(true), ..Default::default() };
-        assert!(snapshot_from_viewport(&vp, true, None).is_none());
+        assert!(snapshot_from_viewport(&vp, true, None, None).is_none());
+    }
+
+    #[test]
+    fn maximized_viewport_keeps_prior_normal_size() {
+        let snap = snapshot_from_viewport(
+            &vp([1920.0, 1080.0], [0.0, 0.0], Some(true), Some(false), None),
+            true,
+            Some([40.0, 30.0]),
+            Some([1280.0, 800.0]),
+        )
+        .unwrap();
+        assert_eq!(snap.size, [1280.0, 800.0]);
+        assert_eq!(snap.pos, Some([40.0, 30.0]));
+        assert!(snap.maximized);
+    }
+
+    #[test]
+    fn fullscreen_viewport_keeps_prior_normal_place() {
+        let snap = snapshot_from_viewport(
+            &vp([2560.0, 1440.0], [0.0, 0.0], Some(false), Some(true), None),
+            true,
+            Some([12.0, 8.0]),
+            Some([1000.0, 640.0]),
+        )
+        .unwrap();
+        assert!(snap.fullscreen);
+        assert_eq!(snap.pos, Some([12.0, 8.0]));
+        assert_eq!(snap.size, [1000.0, 640.0]);
     }
 
     #[test]
     fn snapshot_keeps_prior_pos_on_wayland() {
-        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [0.0, 0.0], Some(false), Some(false), None), false, Some([12.0, 8.0])).unwrap();
+        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [0.0, 0.0], Some(false), Some(false), None), false, Some([12.0, 8.0]), Some([1200.0, 700.0])).unwrap();
         assert_eq!(snap.pos, Some([12.0, 8.0]));
     }
 
     #[test]
     fn snapshot_reads_outer_place_when_positions_are_known() {
-        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [50.0, 40.0], Some(false), Some(false), None), true, None).unwrap();
+        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [50.0, 40.0], Some(false), Some(false), None), true, None, None).unwrap();
         assert_eq!(snap.pos, Some([50.0, 40.0]));
         assert_eq!(snap.size, [1400.0, 900.0]);
     }
