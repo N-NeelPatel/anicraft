@@ -962,45 +962,38 @@ impl RunOrigins {
 #[derive(Debug)]
 pub struct RunOriginCache<'a> {
     doc: &'a Document,
+    /// Every layer in [`Document::timelines`]: scene and library timelines, and groups inside them.
+    layer_index: OnceCell<HashMap<*const Layer, &'a Layer>>,
     by_layer: RefCell<HashMap<*const Layer, RunOrigins>>,
-    pins: RefCell<Vec<&'a Layer>>,
 }
 
 impl<'a> RunOriginCache<'a> {
     pub fn new(doc: &'a Document) -> RunOriginCache<'a> {
-        RunOriginCache { doc, by_layer: RefCell::new(HashMap::new()), pins: RefCell::new(Vec::new()) }
+        RunOriginCache { doc, layer_index: OnceCell::new(), by_layer: RefCell::new(HashMap::new()) }
+    }
+
+    fn layer_index(&self) -> &HashMap<*const Layer, &'a Layer> {
+        self.layer_index.get_or_init(|| {
+            let mut map = HashMap::new();
+            for tl in self.doc.timelines() {
+                for arc in &tl.layers {
+                    map.insert(Arc::as_ptr(arc), arc.as_ref());
+                }
+            }
+            map
+        })
     }
 
     /// Movie-clip run start on `layer`, growing that layer's table only as far as `frame` needs.
     ///
     /// Layers not stored in `doc` are computed without sharing a cached table.
     pub fn instance_start_at(&self, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
-        let Some(layer) = document_layer_ref(self.doc, layer) else {
+        let ptr = layer as *const Layer;
+        let Some(layer) = self.layer_index().get(&ptr) else {
             return RunOrigins::new().instance_start_at(layer, frame, id, symbol);
         };
-        self.instance_start_at_document(layer, frame, id, symbol)
-    }
-
-    fn instance_start_at_document(&self, layer: &'a Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
-        let ptr = layer as *const Layer;
-        if !self.by_layer.borrow().contains_key(&ptr) {
-            self.pins.borrow_mut().push(layer);
-        }
         self.by_layer.borrow_mut().entry(ptr).or_default().instance_start_at(layer, frame, id, symbol)
     }
-}
-
-/// Reference to `layer` when it is one of `doc`'s timeline layers (scene, library, or group).
-fn document_layer_ref<'a>(doc: &'a Document, layer: &Layer) -> Option<&'a Layer> {
-    let ptr = layer as *const Layer;
-    for tl in doc.timelines() {
-        for arc in &tl.layers {
-            if std::ptr::eq(Arc::as_ptr(arc), ptr) {
-                return Some(arc.as_ref());
-            }
-        }
-    }
-    None
 }
 
 /// First movie-clip run start on a layer during one evaluation: builds the table at most once,

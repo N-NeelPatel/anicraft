@@ -1394,6 +1394,38 @@ fn grouped_movie_clip_layer() -> Layer {
 }
 
 #[test]
+fn run_origin_cache_hits_scene_and_symbol_timeline_layers() {
+    let clip_sym = SymbolId(40);
+    let mut doc = Document::default();
+    doc.timeline_mut(0).layers = vec![Arc::new(movie_clip_instance_layer(20))];
+    doc.library.push(Arc::new(Symbol {
+        id: SymbolId(99),
+        name: "inner".into(),
+        kind: SymbolKind::MovieClip,
+        linkage: None,
+        scale_grid: None,
+        scale_grid_kept: None,
+        timeline: Timeline { layers: vec![Arc::new(movie_clip_instance_layer(12))], ..Timeline::default() },
+    }));
+    let sym_layer = doc.library[0].timeline.layers[0].as_ref();
+    let scene_layer = doc.timeline(0).layers[0].as_ref();
+    let cache = RunOriginCache::new(&doc);
+    let eid = ElementId(10);
+    take_run_origin_keyframe_steps();
+    let _ = cache.instance_start_at(scene_layer, 10, eid, clip_sym);
+    assert!(take_run_origin_keyframe_steps() > 0, "scene layer should build a table");
+    take_run_origin_keyframe_steps();
+    let _ = cache.instance_start_at(scene_layer, 10, eid, clip_sym);
+    assert_eq!(take_run_origin_keyframe_steps(), 0, "scene layer should reuse its table");
+    take_run_origin_keyframe_steps();
+    let _ = cache.instance_start_at(sym_layer, 5, eid, clip_sym);
+    assert!(take_run_origin_keyframe_steps() > 0, "symbol timeline layer should build a table");
+    take_run_origin_keyframe_steps();
+    let _ = cache.instance_start_at(sym_layer, 5, eid, clip_sym);
+    assert_eq!(take_run_origin_keyframe_steps(), 0, "symbol timeline layer should reuse its table");
+}
+
+#[test]
 fn run_origin_cache_stack_reuse_does_not_cross_layers() {
     let sym = SymbolId(40);
     let eid = ElementId(10);
