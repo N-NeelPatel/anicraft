@@ -9,6 +9,7 @@ use anicraft_geom::{Affine, FillRule, Path, Vec2};
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 /// Symbols nested deeper than this are not drawn (guards cyclic libraries).
@@ -243,7 +244,7 @@ pub fn evaluate(doc: &Document, frame: u32) -> DisplayList {
 }
 
 /// [`evaluate`] while reusing per-layer [`RunOrigins`] tables in `cache` (frame-by-frame exports).
-pub fn evaluate_with_run_origins(doc: &Document, frame: u32, cache: &RunOriginCache) -> DisplayList {
+pub fn evaluate_with_run_origins(doc: &Document, frame: u32, cache: &RunOriginCache<'_>) -> DisplayList {
     let (scene, local) = doc.locate(frame);
     evaluate_scene_camera_with_run_origins(doc, scene, local, cache)
 }
@@ -288,11 +289,11 @@ pub fn evaluate_scene_camera(doc: &Document, scene: usize, frame: u32) -> Displa
     evaluate_scene_camera_inner(doc, scene, frame, None)
 }
 
-fn evaluate_scene_camera_with_run_origins(doc: &Document, scene: usize, frame: u32, cache: &RunOriginCache) -> DisplayList {
+fn evaluate_scene_camera_with_run_origins(doc: &Document, scene: usize, frame: u32, cache: &RunOriginCache<'_>) -> DisplayList {
     evaluate_scene_camera_inner(doc, scene, frame, Some(cache))
 }
 
-fn evaluate_scene_camera_inner(doc: &Document, scene: usize, frame: u32, run_origin_cache: Option<&RunOriginCache>) -> DisplayList {
+fn evaluate_scene_camera_inner(doc: &Document, scene: usize, frame: u32, run_origin_cache: Option<&RunOriginCache<'_>>) -> DisplayList {
     let tl = doc.timeline(scene);
     let mut out = DisplayList::default();
     let work = Work::new(MAX_EVAL_ELEMENTS);
@@ -869,8 +870,24 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn keyframe_holds_symbol(k: &crate::Keyframe, id: ElementId, symbol: SymbolId) -> bool {
-    crate::expand_groups(&k.elements).iter().any(|e| e.id == id && matches!(e.kind, ElementKind::Symbol { symbol: s, .. } if s == symbol))
+/// Whether `id` as `symbol` is a direct (not grouped) instance on keyframe `k` — same rule as
+/// `main`'s `instance_start` backward walk.
+fn direct_instance_holds(k: &crate::Keyframe, id: ElementId, symbol: SymbolId) -> bool {
+    k.elements.iter().any(|e| e.id == id && matches!(e.kind, ElementKind::Symbol { symbol: s, .. } if s == symbol))
+}
+
+/// `instance_start` on `main`: backward walk over contiguous keyframes using only direct holds.
+fn instance_start_main_walk(layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+    let Some(mut i) = layer.keyframe_index_at(frame) else { return frame };
+    let mut start = layer.keyframes.get(i).map_or(frame, |k| k.start);
+    while let Some(prev) = i.checked_sub(1).and_then(|p| layer.keyframes.get(p)) {
+        if prev.end() != start || !direct_instance_holds(prev, id, symbol) {
+            break;
+        }
+        start = prev.start;
+        i -= 1;
+    }
+    start
 }
 
 /// Run start frames for symbol instances on one layer, grown forward through keyframe indices
@@ -907,7 +924,7 @@ impl RunOrigins {
             tests::note_run_origin_keyframe();
             let Some(kf) = layer.keyframes.get(i) else { break };
             let mut map = HashMap::new();
-            for el in crate::expand_groups(&kf.elements).iter() {
+            for el in kf.elements.iter() {
                 let ElementKind::Symbol { symbol, .. } = &el.kind else { continue };
                 let key = (el.id, *symbol);
                 let run = if i > 0 {
@@ -932,41 +949,36 @@ impl RunOrigins {
     /// The first frame of the unbroken run of keyframes on `layer`, up to `frame`, that hold
     /// element `id` as an instance of `symbol`.
     pub fn instance_start(&self, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
-        let Some(mut i) = layer.keyframe_index_at(frame) else { return frame };
-        let key = (id, symbol);
-        if let Some(&s) = self.starts.get(i).and_then(|m| m.get(&key)) {
+        let Some(i) = layer.keyframe_index_at(frame) else { return frame };
+        if let Some(&s) = self.starts.get(i).and_then(|m| m.get(&(id, symbol))) {
             return s;
         }
-        let mut start = layer.keyframes.get(i).map_or(frame, |k| k.start);
-        while let Some(prev) = i.checked_sub(1).and_then(|p| layer.keyframes.get(p)) {
-            if prev.end() != start {
-                break;
-            }
-            if let Some(&s) = self.starts.get(i - 1).and_then(|m| m.get(&key)) {
-                return s;
-            }
-            if keyframe_holds_symbol(prev, id, symbol) {
-                start = prev.start;
-                i -= 1;
-            } else {
-                break;
-            }
-        }
-        start
+        instance_start_main_walk(layer, frame, id, symbol)
     }
 }
 
-/// Reused [`RunOrigins`] tables across many [`evaluate_with_run_origins`] calls (exports).
-#[derive(Clone, Debug, Default)]
-pub struct RunOriginCache {
-    by_layer: RefCell<HashMap<u64, RunOrigins>>,
+fn run_origin_layer_key(layer: &Layer) -> *const Layer {
+    layer as *const Layer
 }
 
-impl RunOriginCache {
+/// Reused [`RunOrigins`] tables across many [`evaluate_with_run_origins`] calls (exports).
+/// Tied to the [`Document`] borrow so layer addresses stay valid.
+#[derive(Debug)]
+pub struct RunOriginCache<'a> {
+    _doc: PhantomData<&'a Document>,
+    by_layer: RefCell<HashMap<*const Layer, RunOrigins>>,
+}
+
+impl<'a> RunOriginCache<'a> {
+    pub fn new(_doc: &'a Document) -> RunOriginCache<'a> {
+        RunOriginCache { _doc: PhantomData, by_layer: RefCell::new(HashMap::new()) }
+    }
+
     /// Movie-clip run start on `layer`, growing that layer's table only as far as `frame` needs.
     pub fn instance_start_at(&self, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+        let key = run_origin_layer_key(layer);
         let mut map = self.by_layer.borrow_mut();
-        map.entry(layer.id.0).or_default().instance_start_at(layer, frame, id, symbol)
+        map.entry(key).or_default().instance_start_at(layer, frame, id, symbol)
     }
 }
 
@@ -991,7 +1003,7 @@ pub(crate) fn instance_start_oracle(layer: &Layer, frame: u32, id: ElementId, sy
     let mut start = layer.keyframes.get(i).map_or(frame, |k| k.start);
     while let Some(prev) = i.checked_sub(1).and_then(|p| layer.keyframes.get(p)) {
         steps.set(steps.get().saturating_add(1));
-        if prev.end() != start || !keyframe_holds_symbol(prev, id, symbol) {
+        if prev.end() != start || !direct_instance_holds(prev, id, symbol) {
             break;
         }
         start = prev.start;
@@ -1092,7 +1104,7 @@ fn eval_timeline(
     cx: &Ctx<'_>,
     out: &mut DisplayList,
     play: Option<&Play<'_>>,
-    run_origin_cache: Option<&RunOriginCache>,
+    run_origin_cache: Option<&RunOriginCache<'_>>,
 ) {
     if cx.depth > MAX_SYMBOL_DEPTH {
         return;
@@ -1243,7 +1255,7 @@ struct LayerCtx<'a> {
     /// another of the same drawing ([`DisplayItem::joins`]).
     merged: &'a std::cell::Cell<usize>,
     local_origins: &'a OnceCell<RefCell<RunOrigins>>,
-    run_origin_cache: Option<&'a RunOriginCache>,
+    run_origin_cache: Option<&'a RunOriginCache<'a>>,
 }
 
 fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, out: &mut DisplayList, play: Option<&Play<'_>>) {

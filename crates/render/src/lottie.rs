@@ -580,7 +580,7 @@ pub fn to_lottie_keyed(doc: &Document, name: &str, from: u32, to: u32, backgroun
     let mut open: HashMap<Key, usize> = HashMap::new();
     let mut edges: HashSet<(usize, usize)> = HashSet::new();
     let to = to.max(from);
-    let run_origins = RunOriginCache::default();
+    let run_origins = RunOriginCache::new(doc);
     for f in from..=to {
         let t = f - from;
         let full = evaluate_with_run_origins(doc, f, &run_origins);

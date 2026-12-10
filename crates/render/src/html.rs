@@ -831,7 +831,7 @@ impl<'a> Bake<'a> {
         let mut runs: Vec<(usize, u32)> = Vec::new();
         let mut scripts = Map::new();
         let mut sounds = Map::new();
-        let mut run_origin_cache: HashMap<u64, RefCell<RunOrigins>> = HashMap::new();
+        let mut run_origin_cache: HashMap<*const Layer, RefCell<RunOrigins>> = HashMap::new();
         for f in 0..n {
             let camera = if scene { tl.camera_at(f, &stage) } else { None };
             // Each layer's space this frame (ADR 0113): layers that follow a parent layer.
@@ -893,7 +893,7 @@ impl<'a> Bake<'a> {
                 let walk = layer.parent.and_then(|p| tl.layer(p)).filter(|g| g.kind == LayerKind::Guide).and_then(|g| guide_walk(g, f));
                 let mut items = Vec::new();
                 let mut any = false;
-                let run_origins = run_origin_cache.entry(layer.id.0).or_insert_with(|| RefCell::new(RunOrigins::new()));
+                let run_origins = run_origin_cache.entry(Arc::as_ptr(layer)).or_insert_with(|| RefCell::new(RunOrigins::new()));
                 if let Some((start, els)) = evaluate_shown(layer, f, walk.as_ref(), self.doc.stage.fps) {
                     any = !els.is_empty();
                     for el in els.iter() {

@@ -1250,6 +1250,20 @@ fn run_origins_match_the_backward_walk() {
         assert_eq!(gap_origins.instance_start(&gap, frame, id, sym), crate::eval::instance_start_oracle(&gap, frame, id, sym, &steps));
         assert_eq!(gap_origins.instance_start(&gap, frame, id, sym), want);
     }
+    let group_fixtures: Vec<(Layer, u32, u32)> = vec![
+        (run_origin_span_group_layer(), 7, 0),
+        (grouped_movie_clip_layer(), 7, 7),
+        (run_origin_group_then_direct_layer(), 7, 7),
+    ];
+    for (layer, frame, want) in group_fixtures {
+        let built = RunOrigins::build(&layer);
+        let steps = Cell::new(0);
+        let walk = crate::eval::instance_start_oracle(&layer, frame, ElementId(10), sym, &steps);
+        assert_eq!(walk, want, "main oracle at frame {frame}");
+        assert_eq!(built.instance_start(&layer, frame, ElementId(10), sym), walk);
+        let mut lazy = RunOrigins::new();
+        assert_eq!(lazy.instance_start_at(&layer, frame, ElementId(10), sym), walk);
+    }
 }
 
 #[test]
@@ -1283,6 +1297,83 @@ fn run_origins_build_scales_with_keys_not_lookups() {
     assert!(oracle_steps > built.saturating_mul(lookups as u32) / 2, "oracle {oracle_steps} vs build {built} over {lookups} lookups");
 }
 
+fn instance_in_group(inst: &Element) -> Element {
+    let mut members = Timeline::default();
+    let mut gl = Layer::new(LayerId(2), "inner");
+    gl.keyframes.clear();
+    let mut gk = Keyframe::new(0, 10);
+    gk.elements.push(Arc::new(inst.clone()));
+    gl.keyframes.push(Arc::new(gk));
+    members.layers.push(Arc::new(gl));
+    Element {
+        id: ElementId(20),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: ElementKind::Group { members },
+    }
+}
+
+fn run_origin_span_group_layer() -> Layer {
+    let sym = SymbolId(40);
+    let inst = Element {
+        id: ElementId(10),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: movie_clip_symbol(sym),
+    };
+    let mut layer = movie_clip_instance_layer(5);
+    let mut k = Keyframe::new(5, 5);
+    k.elements.push(Arc::new(instance_in_group(&inst)));
+    layer.keyframes.push(Arc::new(k));
+    layer
+}
+
+fn run_origin_group_then_direct_layer() -> Layer {
+    let sym = SymbolId(40);
+    let inst = Element {
+        id: ElementId(10),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: movie_clip_symbol(sym),
+    };
+    let group = instance_in_group(&inst);
+    let mut layer = Layer::new(LayerId(1), "clips");
+    layer.keyframes.clear();
+    for i in 0..6 {
+        let mut k = Keyframe::new(i, 1);
+        k.elements.push(Arc::new(inst.clone()));
+        layer.keyframes.push(Arc::new(k));
+    }
+    let mut k6 = Keyframe::new(6, 1);
+    k6.elements.push(Arc::new(group));
+    layer.keyframes.push(Arc::new(k6));
+    let mut k7 = Keyframe::new(7, 1);
+    k7.elements.push(Arc::new(inst));
+    layer.keyframes.push(Arc::new(k7));
+    layer
+}
+
+fn movie_clip_instance_on_layer(layer_id: LayerId, first: u32, last: u32) -> Layer {
+    let sym = SymbolId(40);
+    let mut layer = Layer::new(layer_id, "clips");
+    layer.keyframes.clear();
+    for i in first..=last {
+        let mut k = Keyframe::new(i, 1);
+        k.elements.push(Arc::new(Element {
+            id: ElementId(10),
+            name: String::new(),
+            transform: Affine::IDENTITY,
+            color: ColorEffect::default(),
+            kind: movie_clip_symbol(sym),
+        }));
+        layer.keyframes.push(Arc::new(k));
+    }
+    layer
+}
+
 fn grouped_movie_clip_layer() -> Layer {
     let sym = SymbolId(40);
     let inst = Element {
@@ -1293,20 +1384,7 @@ fn grouped_movie_clip_layer() -> Layer {
         kind: movie_clip_symbol(sym),
     };
     let mut layer = movie_clip_instance_layer(5);
-    let mut members = Timeline::default();
-    let mut gl = Layer::new(LayerId(2), "inner");
-    gl.keyframes.clear();
-    let mut gk = Keyframe::new(0, 10);
-    gk.elements.push(Arc::new(inst));
-    gl.keyframes.push(Arc::new(gk));
-    members.layers.push(Arc::new(gl));
-    let group = Element {
-        id: ElementId(20),
-        name: String::new(),
-        transform: Affine::IDENTITY,
-        color: ColorEffect::default(),
-        kind: ElementKind::Group { members },
-    };
+    let group = instance_in_group(&inst);
     for i in 5..10 {
         let mut k = Keyframe::new(i, 1);
         k.elements.push(Arc::new(group.clone()));
@@ -1316,15 +1394,21 @@ fn grouped_movie_clip_layer() -> Layer {
 }
 
 #[test]
-fn run_origin_continues_when_instance_moves_into_a_group() {
-    let layer = grouped_movie_clip_layer();
+fn run_origin_cache_distinguishes_same_layer_id_on_different_layer_values() {
     let sym = SymbolId(40);
-    let mut o = RunOrigins::new();
-    let at = o.instance_start_at(&layer, 7, ElementId(10), sym);
+    let eid = ElementId(10);
+    let lid = LayerId(99);
+    let layer_a = movie_clip_instance_on_layer(lid, 0, 9);
+    let layer_b = movie_clip_instance_on_layer(lid, 5, 9);
+    let doc = Document { scenes: vec![Arc::new(crate::Scene::new("only"))], ..Document::default() };
+    let cache = RunOriginCache::new(&doc);
+    let warm = cache.instance_start_at(&layer_a, 9, eid, sym);
+    assert_eq!(warm, 0);
+    let at_b = cache.instance_start_at(&layer_b, 7, eid, sym);
     let steps = Cell::new(0);
-    let walk = crate::eval::instance_start_oracle(&layer, 7, ElementId(10), sym, &steps);
-    assert_eq!(at, 0, "run should continue from direct keys into grouped keys");
-    assert_eq!(at, walk);
+    let walk = crate::eval::instance_start_oracle(&layer_b, 7, eid, sym, &steps);
+    assert_eq!(at_b, walk);
+    assert_eq!(at_b, 5);
 }
 
 #[test]
@@ -1333,7 +1417,8 @@ fn run_origin_cache_extends_across_frames_without_rebuilding_prefix() {
     let layer = movie_clip_instance_layer(keys);
     let sym = SymbolId(40);
     take_run_origin_keyframe_steps();
-    let cache = RunOriginCache::default();
+    let doc = Document::default();
+    let cache = RunOriginCache::new(&doc);
     let _ = cache.instance_start_at(&layer, 50, ElementId(10), sym);
     let first = take_run_origin_keyframe_steps();
     let _ = cache.instance_start_at(&layer, keys as u32 - 1, ElementId(10), sym);
