@@ -3,10 +3,7 @@
 use crate::camera::Camera;
 use crate::nine_slice::Slicing;
 use crate::player::PlayerState;
-use crate::{
-    ColorTransform, Document, Element, ElementId, ElementKind, Layer, LayerId, LayerKind, MaskMode, Paint, Rgba, Shape, Stroke, SymbolId, SymbolKind,
-    Timeline, TweenKind,
-};
+use crate::{ColorTransform, Document, Element, ElementId, ElementKind, Layer, LayerId, LayerKind, MaskMode, Paint, Rgba, Shape, Stroke, SymbolId, SymbolKind, Timeline, TweenKind};
 use anicraft_geom::walk::PathWalk;
 use anicraft_geom::{Affine, FillRule, Path, Vec2};
 use std::borrow::Cow;
@@ -225,13 +222,7 @@ impl DisplayList {
         for (i, m) in other.clip_modes.into_iter().enumerate() {
             self.set_clip_mode(base + i as u32, m);
         }
-        self.groups.extend(other.groups.into_iter().map(|g| Group {
-            parent: gshift(g.parent),
-            alpha: g.alpha,
-            blend: g.blend,
-            filters: g.filters,
-            clip: shift(g.clip),
-        }));
+        self.groups.extend(other.groups.into_iter().map(|g| Group { parent: gshift(g.parent), alpha: g.alpha, blend: g.blend, filters: g.filters, clip: shift(g.clip) }));
         self.left_out |= other.left_out;
         let ibase = self.items.len() as u32;
         self.links.extend(other.links.into_iter().map(|(i, u)| (i + ibase, u)));
@@ -368,9 +359,7 @@ pub fn evaluate_layer_elements(layer: &Layer, frame: u32) -> Option<(u32, Cow<'_
 /// (tweened between pose keyframes): forward kinematics from the root's own transform.
 pub fn evaluate_guided<'a>(layer: &'a Layer, frame: u32, guide: Option<&PathWalk>) -> Option<(u32, Cow<'a, [Arc<Element>]>)> {
     let (start, els) = evaluate_tweened(layer, frame, guide)?;
-    let Some(arm) = layer.armature.as_deref().filter(|a| layer.kind == crate::LayerKind::Armature && !a.is_empty()) else {
-        return Some((start, els));
-    };
+    let Some(arm) = layer.armature.as_deref().filter(|a| layer.kind == crate::LayerKind::Armature && !a.is_empty()) else { return Some((start, els)) };
     let pose = crate::armature::pose_at(layer, frame).unwrap_or_default();
     let mut els = els.into_owned();
     crate::armature::apply(arm, &mut els, &pose);
@@ -382,9 +371,7 @@ pub fn evaluate_guided<'a>(layer: &'a Layer, frame: u32, guide: Option<&PathWalk
 /// renderer, export, the player and the stage draw; commands edit the keyed pose
 /// ([`evaluate_guided`]). The same as [`evaluate_guided`] without springs.
 pub fn evaluate_shown<'a>(layer: &'a Layer, frame: u32, guide: Option<&PathWalk>, fps: f32) -> Option<(u32, Cow<'a, [Arc<Element>]>)> {
-    let Some(arm) = layer.armature.as_deref().filter(|a| layer.kind == crate::LayerKind::Armature && a.has_springs()) else {
-        return evaluate_guided(layer, frame, guide);
-    };
+    let Some(arm) = layer.armature.as_deref().filter(|a| layer.kind == crate::LayerKind::Armature && a.has_springs()) else { return evaluate_guided(layer, frame, guide) };
     let (start, els) = evaluate_tweened(layer, frame, guide)?;
     let pose = crate::spring::sprung_pose(layer, frame, fps).unwrap_or_default();
     let mut els = els.into_owned();
@@ -398,9 +385,7 @@ pub(crate) fn evaluate_tweened<'a>(layer: &'a Layer, frame: u32, guide: Option<&
     // A motion tween: its target follows the property curves (and its motion path, ADR 0030);
     // anything else on the key holds.
     if let Some(m) = &kf.motion {
-        let Some(i) = m.target_index(&kf.elements).filter(|_| !m.tracks.is_empty() || m.path.is_some()) else {
-            return Some((kf.start, Cow::Borrowed(&kf.elements)));
-        };
+        let Some(i) = m.target_index(&kf.elements).filter(|_| !m.tracks.is_empty() || m.path.is_some()) else { return Some((kf.start, Cow::Borrowed(&kf.elements))) };
         let mut els = kf.elements.clone();
         if let Some(slot) = els.get_mut(i) {
             *slot = Arc::new(m.apply(slot, (frame - kf.start) as f32));
@@ -463,15 +448,7 @@ impl Progress {
             return Progress { keep_area: tween.keep_area, ..Progress::uniform(main) };
         }
         let g = |g: crate::EaseGroup| if tween.has_own(g) { tween.ease(g).apply(t) } else { main };
-        Progress {
-            main,
-            position: g(crate::EaseGroup::Position),
-            rotation: g(crate::EaseGroup::Rotation),
-            scale: g(crate::EaseGroup::Scale),
-            color: g(crate::EaseGroup::Color),
-            filters: g(crate::EaseGroup::Filters),
-            keep_area: tween.keep_area,
-        }
+        Progress { main, position: g(crate::EaseGroup::Position), rotation: g(crate::EaseGroup::Rotation), scale: g(crate::EaseGroup::Scale), color: g(crate::EaseGroup::Color), filters: g(crate::EaseGroup::Filters), keep_area: tween.keep_area }
     }
 }
 
@@ -537,13 +514,11 @@ fn joined_runs(els: &[Arc<Element>], by_fill: bool) -> Vec<Joined> {
     for (i, e) in els.iter().enumerate() {
         let (Some(st), ElementKind::Shape(s)) = (raw_stroke(e), &e.kind) else { continue };
         let fill = by_fill.then(|| fill_of(els, &s.path, &e.transform)).flatten();
-        let slot =
-            out.iter_mut().find_map(|j| {
-                let ElementKind::Shape(js) = &mut j.el.kind else { return None };
-                let into = j.el.transform.inverse()?.mul(&e.transform);
-                (j.fill == fill && j.el.transform.m[..4] == e.transform.m[..4] && js.stroke.as_ref() == Some(st) && j.el.color == e.color)
-                    .then_some((&mut j.members, js, into))
-            });
+        let slot = out.iter_mut().find_map(|j| {
+            let ElementKind::Shape(js) = &mut j.el.kind else { return None };
+            let into = j.el.transform.inverse()?.mul(&e.transform);
+            (j.fill == fill && j.el.transform.m[..4] == e.transform.m[..4] && js.stroke.as_ref() == Some(st) && j.el.color == e.color).then_some((&mut j.members, js, into))
+        });
         match slot {
             Some((members, js, into)) => {
                 members.push(i);
@@ -555,9 +530,7 @@ fn joined_runs(els: &[Arc<Element>], by_fill: bool) -> Vec<Joined> {
     for j in &mut out {
         // A dash pattern restarts, and a width profile is measured, on each run; chained, the
         // pattern and widths would jump on the first frame after the key. Such runs stay apart.
-        if chained(&j.el)
-            && let ElementKind::Shape(s) = &mut j.el.kind
-        {
+        if chained(&j.el) && let ElementKind::Shape(s) = &mut j.el.kind {
             s.path = Arc::new(anicraft_geom::morph::chain(&s.path, anicraft_geom::planar::SNAP));
         }
     }
@@ -737,14 +710,7 @@ fn morph_raw_strokes(kf: &crate::Keyframe, next: &crate::Keyframe, t: Progress, 
 /// shapes of different structure blend through [`anicraft_geom::morph`], steered by `hints`
 /// (shape hints in each element's own space, ADR 0023); otherwise a shape changes only when
 /// both keyframes share its structure.
-fn interpolate(
-    a: &Element,
-    b: &Element,
-    pr: Progress,
-    morph: bool,
-    hints: &[(anicraft_geom::Vec2, anicraft_geom::Vec2)],
-    guide: Option<(&PathWalk, bool)>,
-) -> Option<Element> {
+fn interpolate(a: &Element, b: &Element, pr: Progress, morph: bool, hints: &[(anicraft_geom::Vec2, anicraft_geom::Vec2)], guide: Option<(&PathWalk, bool)>) -> Option<Element> {
     let t = pr.main;
     let kind = match (&a.kind, &b.kind) {
         (ElementKind::Shape(sa), ElementKind::Shape(sb)) => {
@@ -803,14 +769,7 @@ fn interpolate(
             let mut members = ma.clone();
             for (la, lb) in members.layers.iter_mut().zip(&mb.layers) {
                 let (Some(ka), Some(kb)) = (la.keyframe_at(0), lb.keyframe_at(0)) else { continue };
-                let els: Vec<Arc<Element>> = ka
-                    .elements
-                    .iter()
-                    .enumerate()
-                    .map(|(i, x)| {
-                        kb.elements.get(i).and_then(|y| interpolate(x, y, Progress::uniform(t), morph, &[], None)).map_or_else(|| x.clone(), Arc::new)
-                    })
-                    .collect();
+                let els: Vec<Arc<Element>> = ka.elements.iter().enumerate().map(|(i, x)| kb.elements.get(i).and_then(|y| interpolate(x, y, Progress::uniform(t), morph, &[], None)).map_or_else(|| x.clone(), Arc::new)).collect();
                 if let Some(k) = Arc::make_mut(la).keyframe_mut(0) {
                     k.elements = els;
                 }
@@ -895,21 +854,7 @@ struct Ctx<'a> {
 
 impl<'a> Ctx<'a> {
     fn top(xf: Affine, work: &'a Work) -> Ctx<'a> {
-        Ctx {
-            work,
-            xf,
-            color: ColorTransform::IDENTITY,
-            depth: 0,
-            root: None,
-            outline: None,
-            stage: true,
-            clip: None,
-            masks: None,
-            guide: false,
-            group: None,
-            camera: None,
-            slice: None,
-        }
+        Ctx { work, xf, color: ColorTransform::IDENTITY, depth: 0, root: None, outline: None, stage: true, clip: None, masks: None, guide: false, group: None, camera: None, slice: None }
     }
 
     /// A main timeline seen through `camera`: its tint colours everything.
@@ -1274,11 +1219,7 @@ fn eval_timeline(
         // it plays no part at all.
         let is_guide = layer.kind == LayerKind::Guide;
         // The camera layer holds the camera, not artwork (ADR 0027).
-        if !layer.visible
-            || matches!(layer.kind, LayerKind::Folder | LayerKind::Camera)
-            || (is_guide && cx.masks.is_some())
-            || (has_folders && tl.hidden_by_folder(index))
-        {
+        if !layer.visible || matches!(layer.kind, LayerKind::Folder | LayerKind::Camera) || (is_guide && cx.masks.is_some()) || (has_folders && tl.hidden_by_folder(index)) {
             continue;
         }
         let (clip, masks) = match (cx.masks, layer.kind) {
@@ -1466,9 +1407,7 @@ fn eval_element(
                 },
                 // A bitmap bent by its warp is drawn through the mesh (ADR 0079).
                 warp: match &s.fill {
-                    Some(Paint::Bitmap { .. }) if !is_sliced => {
-                        s.live_warp().filter(|w| !w.at_rest()).and_then(crate::warp::Warp::mesh).map(Arc::new)
-                    }
+                    Some(Paint::Bitmap { .. }) if !is_sliced => s.live_warp().filter(|w| !w.at_rest()).and_then(crate::warp::Warp::mesh).map(Arc::new),
                     _ => None,
                 },
             });
@@ -1479,38 +1418,30 @@ fn eval_element(
             // (Mask artwork takes neither.)
             let (color, group) = if masks.is_none() && crate::filter::any_active(&t.filters) {
                 let gid = out.groups.len() as u32;
-                out.groups.push(Group {
-                    parent: cx.group,
-                    alpha: fx.alpha_factor().unwrap_or(1.0),
-                    blend: crate::BlendMode::Normal,
-                    filters: crate::filter::active(&t.filters).into(),
-                    clip,
-                });
+                out.groups.push(Group { parent: cx.group, alpha: fx.alpha_factor().unwrap_or(1.0), blend: crate::BlendMode::Normal, filters: crate::filter::active(&t.filters).into(), clip });
                 let inner = if fx.alpha_factor().is_some() { fx.without_alpha() } else { fx };
                 (cx.color.concat(&inner), Some(gid))
             } else {
                 (color, cx.group)
             };
-            let item = |path: Arc<Path>, transform: Affine, fill: Option<Paint>, stroke: Option<Stroke>, clip: Option<u32>, masks: Option<u32>| {
-                DisplayItem {
-                    path,
-                    transform,
-                    fill,
-                    stroke,
-                    fill_rule: FillRule::NonZero,
-                    color,
-                    layer: root_layer,
-                    element: root_el,
-                    outline: layer_outline,
-                    clip,
-                    masks,
-                    guide,
-                    group,
-                    image: None,
-                    smooth: true,
-                    warp: None,
-                    joins: false,
-                }
+            let item = |path: Arc<Path>, transform: Affine, fill: Option<Paint>, stroke: Option<Stroke>, clip: Option<u32>, masks: Option<u32>| DisplayItem {
+                path,
+                transform,
+                fill,
+                stroke,
+                fill_rule: FillRule::NonZero,
+                color,
+                layer: root_layer,
+                element: root_el,
+                outline: layer_outline,
+                clip,
+                masks,
+                guide,
+                group,
+                image: None,
+                smooth: true,
+                warp: None,
+                joins: false,
             };
             match &t.field {
                 // Mask artwork: a field's text masks; its box and border don't.
@@ -1545,14 +1476,7 @@ fn eval_element(
             // A group's raw shapes merge only with each other: a drawing of their own.
             let merged = std::cell::Cell::new(usize::MAX);
             let lc = LayerCtx { xf, merged: &merged, ..*lc };
-            for m in members
-                .layers
-                .iter()
-                .rev()
-                .filter(|l| l.visible && l.kind != LayerKind::Guide)
-                .filter_map(|l| l.keyframe_at(0))
-                .flat_map(|k| k.elements.iter())
-            {
+            for m in members.layers.iter().rev().filter(|l| l.visible && l.kind != LayerKind::Guide).filter_map(|l| l.keyframe_at(0)).flat_map(|k| k.elements.iter()) {
                 eval_element(doc, &inner, &lc, m, out, play, run_origin_cache);
             }
         }
@@ -1567,9 +1491,7 @@ fn eval_element(
                 (SymbolKind::Button, Some(c)) => c.state.button_frame(&c.path, len),
                 // A movie clip plays its own timeline on a loop from when the instance
                 // appeared, carrying on across keyframes that hold the same instance.
-                (SymbolKind::MovieClip, None) => {
-                    frame.saturating_sub(movie_clip_start(lc, run_origin_cache, layer, frame, el.id, *symbol)) % len.max(1)
-                }
+                (SymbolKind::MovieClip, None) => frame.saturating_sub(movie_clip_start(lc, run_origin_cache, layer, frame, el.id, *symbol)) % len.max(1),
                 // While editing, a button shows its Up frame.
                 (SymbolKind::Button, None) => 0,
             };
@@ -1590,21 +1512,7 @@ fn eval_element(
             };
             // A symbol with 9-slice guides, scaled: its shapes are sliced (ADR 0055).
             let slice = crate::nine_slice::slicing(doc, sym, &el.transform).map(|s| Slicing { post: layer_xf.mul(&s.post), ..s });
-            let inner = Ctx {
-                work: cx.work,
-                xf,
-                color,
-                depth: cx.depth + 1,
-                root: Some((root_layer, root_el)),
-                outline: layer_outline,
-                stage: cx.stage,
-                clip,
-                masks,
-                guide,
-                group,
-                camera: None,
-                slice,
-            };
+            let inner = Ctx { work: cx.work, xf, color, depth: cx.depth + 1, root: Some((root_layer, root_el)), outline: layer_outline, stage: cx.stage, clip, masks, guide, group, camera: None, slice };
             eval_timeline(doc, &sym.timeline, local, &inner, out, child.as_ref(), run_origin_cache);
         }
     }
@@ -1627,15 +1535,7 @@ pub const SELECTION: Rgba = Rgba::new(0.62, 0.78, 1.0, 1.0);
 /// A dynamic or input field's items (ADR 0066): its background, its text cut to its box, the
 /// selection and caret when it has the keyboard, and its border. `live` is its state in the
 /// player (and whether it is focused); without one, it shows its authored outline.
-fn field_items(
-    t: &crate::TextBlock,
-    f: &crate::TextField,
-    live: Option<(Option<&crate::field::FieldState>, bool)>,
-    xf: Affine,
-    clip: Option<u32>,
-    out: &mut DisplayList,
-    item: impl Fn(Arc<Path>, Affine, Option<Paint>, Option<Stroke>, Option<u32>, Option<u32>) -> DisplayItem,
-) {
+fn field_items(t: &crate::TextBlock, f: &crate::TextField, live: Option<(Option<&crate::field::FieldState>, bool)>, xf: Affine, clip: Option<u32>, out: &mut DisplayList, item: impl Fn(Arc<Path>, Affine, Option<Paint>, Option<Stroke>, Option<u32>, Option<u32>) -> DisplayItem) {
     let (w, h) = (t.box_width.max(0.0), t.box_height.max(0.0));
     let rect = Arc::new(Path::rect(0.0, 0.0, w, h));
     if f.background {

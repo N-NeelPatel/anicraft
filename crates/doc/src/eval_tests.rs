@@ -110,27 +110,11 @@ fn nested_symbols_compose_transforms_and_cycles_terminate() {
             name: String::new(),
             transform: Affine::translate(1.0, 0.0),
             color: ColorEffect::default(),
-            kind: ElementKind::Symbol {
-                symbol: sid,
-                loop_mode: Default::default(),
-                first_frame: 0,
-                blend: Default::default(),
-                filters: Vec::new(),
-                events: Vec::new(),
-                pivot: None,
-            },
+            kind: ElementKind::Symbol { symbol: sid, loop_mode: Default::default(), first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
         },
     );
     tl.layers.push(Arc::new(layer));
-    d.library.push(Arc::new(Symbol {
-        id: sid,
-        name: "loop".into(),
-        kind: SymbolKind::Graphic,
-        linkage: None,
-        scale_grid_kept: None,
-        scale_grid: None,
-        timeline: tl,
-    }));
+    d.library.push(Arc::new(Symbol { id: sid, name: "loop".into(), kind: SymbolKind::Graphic, linkage: None, scale_grid_kept: None, scale_grid: None, timeline: tl }));
     push(
         layer0(&mut d),
         0,
@@ -139,15 +123,7 @@ fn nested_symbols_compose_transforms_and_cycles_terminate() {
             name: String::new(),
             transform: Affine::translate(100.0, 0.0),
             color: ColorEffect::Alpha(0.5),
-            kind: ElementKind::Symbol {
-                symbol: sid,
-                loop_mode: Default::default(),
-                first_frame: 0,
-                blend: Default::default(),
-                filters: Vec::new(),
-                events: Vec::new(),
-                pivot: None,
-            },
+            kind: ElementKind::Symbol { symbol: sid, loop_mode: Default::default(), first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
         },
     );
     let dl = evaluate(&d, 0);
@@ -162,9 +138,7 @@ fn nested_symbols_compose_transforms_and_cycles_terminate() {
 /// Layers top to bottom: mask (id 1), masked (2), masked (3), plain (4).
 fn mask_doc() -> Document {
     let mut d = Document { scenes: vec![Arc::new(crate::Scene::new("Scene 1"))], ..Document::default() };
-    for (id, kind, parent) in
-        [(1, LayerKind::Mask, None), (2, LayerKind::Normal, Some(1)), (3, LayerKind::Normal, Some(1)), (4, LayerKind::Normal, None)]
-    {
+    for (id, kind, parent) in [(1, LayerKind::Mask, None), (2, LayerKind::Normal, Some(1)), (3, LayerKind::Normal, Some(1)), (4, LayerKind::Normal, None)] {
         let mut l = Layer::new(LayerId(id), format!("L{id}"));
         l.kind = kind;
         l.parent = parent.map(LayerId);
@@ -195,29 +169,13 @@ fn masks_inside_symbols_nest_in_the_instance_clip() {
     // The main timeline's masked layer holds an instance of a symbol that has its own mask.
     let mut d = mask_doc();
     let sid = SymbolId(99);
-    d.library.push(Arc::new(Symbol {
-        id: sid,
-        name: "masked inside".into(),
-        kind: SymbolKind::Graphic,
-        linkage: None,
-        scale_grid_kept: None,
-        scale_grid: None,
-        timeline: mask_doc().timeline(0).clone(),
-    }));
+    d.library.push(Arc::new(Symbol { id: sid, name: "masked inside".into(), kind: SymbolKind::Graphic, linkage: None, scale_grid_kept: None, scale_grid: None, timeline: mask_doc().timeline(0).clone() }));
     let inst = Element {
         id: ElementId(60),
         name: String::new(),
         transform: Affine::IDENTITY,
         color: ColorEffect::default(),
-        kind: ElementKind::Symbol {
-            symbol: sid,
-            loop_mode: Default::default(),
-            first_frame: 0,
-            blend: Default::default(),
-            filters: Vec::new(),
-            events: Vec::new(),
-            pivot: None,
-        },
+        kind: ElementKind::Symbol { symbol: sid, loop_mode: Default::default(), first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
     };
     push(Arc::make_mut(&mut d.timeline_mut(0).layers[1]), 0, inst);
     let dl = evaluate(&d, 0);
@@ -326,9 +284,7 @@ fn shape_tweens_morph_between_different_shapes_and_classic_ones_hold() {
     assert_eq!(*path_at(&d, 0), Path::rect(0.0, 0.0, 100.0, 100.0));
     assert_eq!(*path_at(&d, 10), Path::ellipse(250.0, 50.0, 50.0, 50.0));
     // The kind survives a save (and older files without it read as classic).
-    let t: Tween =
-        serde_json::from_str(&serde_json::to_string(&Tween { easing: Easing::Linear, kind: TweenKind::Shape, ..Default::default() }).unwrap())
-            .unwrap();
+    let t: Tween = serde_json::from_str(&serde_json::to_string(&Tween { easing: Easing::Linear, kind: TweenKind::Shape, ..Default::default() }).unwrap()).unwrap();
     assert_eq!(t.kind, TweenKind::Shape);
     assert_eq!(serde_json::from_str::<Tween>(r#"{"easing":"Linear"}"#).unwrap().kind, TweenKind::Classic);
 }
@@ -345,11 +301,7 @@ fn motion_guides_steer_tweens_and_their_artwork_is_marked() {
     let mut line = Shape::filled(l, Paint::Solid(Rgba::BLACK)).with_stroke(Rgba::BLACK, 1.0);
     line.fill = None;
     g.keyframe_mut(0).unwrap().duration = 11;
-    push(
-        &mut g,
-        0,
-        Element { id: ElementId(5), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::default(), kind: ElementKind::Shape(line) },
-    );
+    push(&mut g, 0, Element { id: ElementId(5), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::default(), kind: ElementKind::Shape(line) });
     let mut moving = Layer::new(LayerId(2), "Box");
     moving.parent = Some(LayerId(1));
     let mut k0 = Keyframe::new(0, 10);
@@ -393,30 +345,14 @@ fn movie_clips_play_their_own_timeline_graphics_keep_step_buttons_hold_up() {
         })
         .collect();
     let mut d = Document::default();
-    d.library.push(Arc::new(Symbol {
-        id: sid,
-        name: "Clip".into(),
-        kind: SymbolKind::MovieClip,
-        linkage: None,
-        scale_grid_kept: None,
-        scale_grid: None,
-        timeline: Timeline { layers: vec![Arc::new(st)] },
-    }));
+    d.library.push(Arc::new(Symbol { id: sid, name: "Clip".into(), kind: SymbolKind::MovieClip, linkage: None, scale_grid_kept: None, scale_grid: None, timeline: Timeline { layers: vec![Arc::new(st)] } }));
     // The same instance on two keyframes back to back (frames 0–4 and 5–11), moved on the second.
     let inst = |x: f32| Element {
         id: ElementId(60),
         name: String::new(),
         transform: Affine::translate(x, 0.0),
         color: ColorEffect::default(),
-        kind: ElementKind::Symbol {
-            symbol: sid,
-            loop_mode: crate::LoopMode::Loop,
-            first_frame: 0,
-            blend: Default::default(),
-            filters: Vec::new(),
-            events: Vec::new(),
-            pivot: None,
-        },
+        kind: ElementKind::Symbol { symbol: sid, loop_mode: crate::LoopMode::Loop, first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
     };
     let (mut k0, mut k1) = (Keyframe::new(0, 5), Keyframe::new(5, 7));
     k0.elements.push(Arc::new(inst(0.0)));
@@ -512,13 +448,7 @@ fn motion_tweens_survive_a_file_round_trip_and_old_files_have_none() {
 /// so element transforms count too).
 fn square_to_circle(hints: Vec<crate::ShapeHint>) -> Document {
     let mut d = Document::default();
-    let el = |id, x, path| Element {
-        id: ElementId(id),
-        name: String::new(),
-        transform: Affine::translate(x, 0.0),
-        color: ColorEffect::default(),
-        kind: ElementKind::Shape(Shape::filled(path, Paint::Solid(Rgba::BLACK))),
-    };
+    let el = |id, x, path| Element { id: ElementId(id), name: String::new(), transform: Affine::translate(x, 0.0), color: ColorEffect::default(), kind: ElementKind::Shape(Shape::filled(path, Paint::Solid(Rgba::BLACK))) };
     let mut k0 = Keyframe::new(0, 10);
     k0.elements.push(Arc::new(el(1, 0.0, Path::rect(0.0, 0.0, 100.0, 100.0))));
     k0.tween = Some(Tween { easing: Easing::Linear, kind: TweenKind::Shape, ..Default::default() });
@@ -643,10 +573,7 @@ fn classic_tweens_ease_each_property_group_its_own_way() {
 
 #[test]
 fn a_custom_ease_drives_a_classic_tween() {
-    let c = crate::CustomEase::from_flat(
-        &[(0.0, 0.0), (0.2, 1.5), (0.4, 1.5), (0.5, 1.2), (0.6, 0.9), (0.8, 1.0), (1.0, 1.0)].map(|(x, y)| anicraft_geom::Vec2::new(x, y)),
-    )
-    .unwrap();
+    let c = crate::CustomEase::from_flat(&[(0.0, 0.0), (0.2, 1.5), (0.4, 1.5), (0.5, 1.2), (0.6, 0.9), (0.8, 1.0), (1.0, 1.0)].map(|(x, y)| anicraft_geom::Vec2::new(x, y))).unwrap();
     let e = Easing::Custom(Arc::new(c.clone()));
     let d = tween_doc(e);
     for f in 0..10 {
@@ -662,30 +589,8 @@ fn instance_filters_tween_when_they_pair_up() {
     use crate::Filter;
     let mut d = Document::default();
     let sid = SymbolId(90);
-    d.library.push(Arc::new(Symbol {
-        id: sid,
-        name: "Clip".into(),
-        kind: SymbolKind::MovieClip,
-        linkage: None,
-        scale_grid_kept: None,
-        scale_grid: None,
-        timeline: Timeline { layers: vec![Arc::new(Layer::new(LayerId(91), "x"))] },
-    }));
-    let inst = |filters: Vec<Filter>| Element {
-        id: ElementId(92),
-        name: String::new(),
-        transform: Affine::IDENTITY,
-        color: ColorEffect::default(),
-        kind: ElementKind::Symbol {
-            symbol: sid,
-            loop_mode: Default::default(),
-            first_frame: 0,
-            blend: Default::default(),
-            filters: filters.into_iter().map(Into::into).collect(),
-            events: Vec::new(),
-            pivot: None,
-        },
-    };
+    d.library.push(Arc::new(Symbol { id: sid, name: "Clip".into(), kind: SymbolKind::MovieClip, linkage: None, scale_grid_kept: None, scale_grid: None, timeline: Timeline { layers: vec![Arc::new(Layer::new(LayerId(91), "x"))] } }));
+    let inst = |filters: Vec<Filter>| Element { id: ElementId(92), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::default(), kind: ElementKind::Symbol { symbol: sid, loop_mode: Default::default(), first_frame: 0, blend: Default::default(), filters: filters.into_iter().map(Into::into).collect(), events: Vec::new(), pivot: None } };
     let blur = |b: f32| Filter::Blur { blur_x: b, blur_y: b, quality: 1 };
     let mut tw = Tween::new(Easing::Linear, TweenKind::Classic);
     tw.set_ease(crate::EaseGroup::Filters, Some(Easing::QuadIn));
@@ -717,66 +622,32 @@ fn mismatched_filter_lists_pair_and_the_rest_fade() {
     use crate::filter::{lerp_filters, pairing};
     let e = |f: Filter| crate::FilterEntry::from(f);
     let blur = |b: f32| Filter::Blur { blur_x: b, blur_y: b, quality: 1 };
-    let glow = |s: f32, knockout: bool| Filter::Glow {
-        blur_x: 8.0,
-        blur_y: 8.0,
-        strength: s,
-        quality: 2,
-        color: Rgba::hex(0x00ff00),
-        inner: false,
-        knockout,
-    };
+    let glow = |s: f32, knockout: bool| Filter::Glow { blur_x: 8.0, blur_y: 8.0, strength: s, quality: 2, color: Rgba::hex(0x00ff00), inner: false, knockout };
     // A glow only the second keyframe has fades in from nothing, with its own colour and
     // switches; the blur both have travels as before.
     let (a, b) = (vec![e(blur(2.0))], vec![e(blur(6.0)), e(glow(2.0, true))]);
     assert_eq!(pairing(&a, &b), Some(vec![(Some(0), Some(0)), (None, Some(1))]));
     let mid = lerp_filters(&a, &b, 0.5).unwrap();
     assert_eq!(mid[0], e(blur(4.0)));
-    assert_eq!(
-        mid[1],
-        e(Filter::Glow { blur_x: 4.0, blur_y: 4.0, strength: 1.0, quality: 2, color: Rgba::hex(0x00ff00), inner: false, knockout: true })
-    );
+    assert_eq!(mid[1], e(Filter::Glow { blur_x: 4.0, blur_y: 4.0, strength: 1.0, quality: 2, color: Rgba::hex(0x00ff00), inner: false, knockout: true }));
     assert_eq!(lerp_filters(&a, &b, 0.0), None, "on the first keyframe its own list shows, exactly");
     assert_eq!(lerp_filters(&a, &b, 1.0).unwrap(), b);
     // One only the first keyframe has fades out.
     let out = lerp_filters(&b, &a, 0.75).unwrap();
     assert_eq!(out.len(), 2);
-    assert!(
-        matches!(out[1].filter, Filter::Glow { strength, blur_x, .. } if (strength - 0.5).abs() < 1e-6 && (blur_x - 2.0).abs() < 1e-6),
-        "{out:?}"
-    );
+    assert!(matches!(out[1].filter, Filter::Glow { strength, blur_x, .. } if (strength - 0.5).abs() < 1e-6 && (blur_x - 2.0).abs() < 1e-6), "{out:?}");
     // Another kind in the same place: the old one fades out as the new one fades in.
     let swap = lerp_filters(&[e(blur(8.0))], &[e(glow(1.0, false))], 0.25).unwrap();
     assert_eq!(swap.len(), 2);
     assert_eq!(swap[0], e(blur(6.0)));
     assert!(matches!(swap[1].filter, Filter::Glow { strength, .. } if (strength - 0.25).abs() < 1e-6));
     // Reordered lists keep the longest run of kinds they share paired; the rest fade.
-    let (x, y) = (
-        vec![e(blur(1.0)), e(glow(1.0, false)), e(Filter::new("bevel").unwrap())],
-        vec![e(glow(3.0, false)), e(Filter::new("bevel").unwrap()), e(blur(9.0))],
-    );
+    let (x, y) = (vec![e(blur(1.0)), e(glow(1.0, false)), e(Filter::new("bevel").unwrap())], vec![e(glow(3.0, false)), e(Filter::new("bevel").unwrap()), e(blur(9.0))]);
     assert_eq!(pairing(&x, &y), Some(vec![(Some(0), None), (Some(1), Some(0)), (Some(2), Some(1)), (None, Some(2))]));
     // A filter doing nothing keeps its look for when it fades in: colours, angle, switches.
-    let Filter::DropShadow { blur_x, strength, distance, angle, color, hide_object, .. } = (Filter::DropShadow {
-        blur_x: 9.0,
-        blur_y: 9.0,
-        strength: 2.0,
-        quality: 3,
-        angle: 120.0,
-        distance: 7.0,
-        color: Rgba::hex(0x112233),
-        inner: false,
-        knockout: false,
-        hide_object: true,
-    })
-    .neutral() else {
-        panic!()
-    };
+    let Filter::DropShadow { blur_x, strength, distance, angle, color, hide_object, .. } = (Filter::DropShadow { blur_x: 9.0, blur_y: 9.0, strength: 2.0, quality: 3, angle: 120.0, distance: 7.0, color: Rgba::hex(0x112233), inner: false, knockout: false, hide_object: true }).neutral() else { panic!() };
     assert_eq!((blur_x, strength, distance, angle, color, hide_object), (0.0, 0.0, 0.0, 120.0, Rgba::hex(0x112233), true));
-    assert_eq!(
-        Filter::AdjustColor { brightness: 40.0, contrast: -20.0, saturation: 10.0, hue: 90.0 }.neutral(),
-        Filter::new("adjust_color").unwrap()
-    );
+    assert_eq!(Filter::AdjustColor { brightness: 40.0, contrast: -20.0, saturation: 10.0, hue: 90.0 }.neutral(), Filter::new("adjust_color").unwrap());
     // Hostile lengths are refused, not walked.
     let long: Vec<crate::FilterEntry> = (0..200).map(|_| e(blur(1.0))).collect();
     assert_eq!(pairing(&long, &a), None);
@@ -804,13 +675,7 @@ fn text_el(id: u64, filters: Vec<crate::FilterEntry>, field: Option<crate::TextF
         filters,
         ..crate::TextBlock::default()
     };
-    Element {
-        id: ElementId(id),
-        name: String::new(),
-        transform: Affine::translate(50.0, 40.0),
-        color: ColorEffect::Alpha(0.5),
-        kind: ElementKind::Text(Arc::new(block)),
-    }
+    Element { id: ElementId(id), name: String::new(), transform: Affine::translate(50.0, 40.0), color: ColorEffect::Alpha(0.5), kind: ElementKind::Text(Arc::new(block)) }
 }
 
 /// ADR 0099: text with filters draws in a group of its own that the filters run on, as a movie
@@ -857,17 +722,7 @@ fn text_with_filters_draws_in_a_filtered_group() {
 #[test]
 fn text_filters_tween_between_keyframes() {
     use crate::{Filter, FilterEntry};
-    let glow = |blur: f32, color: u32| {
-        FilterEntry::from(Filter::Glow {
-            blur_x: blur,
-            blur_y: blur,
-            strength: 1.0,
-            quality: 1,
-            color: Rgba::hex(color),
-            inner: false,
-            knockout: false,
-        })
-    };
+    let glow = |blur: f32, color: u32| FilterEntry::from(Filter::Glow { blur_x: blur, blur_y: blur, strength: 1.0, quality: 1, color: Rgba::hex(color), inner: false, knockout: false });
     let mut d = Document::default();
     let mut k0 = Keyframe::new(0, 10);
     k0.elements.push(Arc::new(text_el(1, vec![glow(0.0, 0xff0000)], None)));
@@ -880,18 +735,7 @@ fn text_filters_tween_between_keyframes() {
     assert_eq!(*blur_x, 10.0);
     assert_eq!(*color, Rgba::new(0.5, 0.0, 0.5, 1.0), "colours travel channel by channel, as a tint does");
     // And the renderers get the tweened filter.
-    assert_eq!(
-        &*evaluate(&d, 5).groups[0].filters,
-        &[Filter::Glow {
-            blur_x: 10.0,
-            blur_y: 10.0,
-            strength: 1.0,
-            quality: 1,
-            color: Rgba::new(0.5, 0.0, 0.5, 1.0),
-            inner: false,
-            knockout: false
-        }]
-    );
+    assert_eq!(&*evaluate(&d, 5).groups[0].filters, &[Filter::Glow { blur_x: 10.0, blur_y: 10.0, strength: 1.0, quality: 1, color: Rgba::new(0.5, 0.0, 0.5, 1.0), inner: false, knockout: false }]);
 }
 
 /// Raw stroke runs with the same stroke but different colour effects are not joined, so the
@@ -942,13 +786,7 @@ fn polygon_runs_doc(stroke: &crate::Stroke) -> Document {
                 s.fill = None;
                 s.stroke = Some(stroke.clone());
                 s.merge = true;
-                Arc::new(Element {
-                    id: ElementId(first + k as u64),
-                    name: String::new(),
-                    transform: Affine::IDENTITY,
-                    color: ColorEffect::None,
-                    kind: ElementKind::Shape(s),
-                })
+                Arc::new(Element { id: ElementId(first + k as u64), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::None, kind: ElementKind::Shape(s) })
             })
             .collect()
     };
@@ -989,13 +827,7 @@ fn joined_stroke_runs_keep_their_identities_in_a_shape_tween() {
         s.fill = None;
         s.stroke = Some(solid_stroke());
         s.merge = true;
-        Arc::new(Element {
-            id: ElementId(id),
-            name: String::new(),
-            transform: Affine::IDENTITY,
-            color: ColorEffect::None,
-            kind: ElementKind::Shape(s),
-        })
+        Arc::new(Element { id: ElementId(id), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::None, kind: ElementKind::Shape(s) })
     };
     for (a0, a1, a2, b0, b1, b2, b3) in [
         (v(0.0, 20.0), v(40.0, 20.0), v(80.0, 20.0), v(0.0, 20.0), v(30.0, 20.0), v(60.0, 20.0), v(90.0, 20.0)),
@@ -1022,11 +854,7 @@ fn joined_stroke_runs_keep_their_identities_in_a_shape_tween() {
 fn dashed_or_profiled_stroke_runs_stay_apart_in_a_shape_tween() {
     let subpaths = |d: &Document| {
         let list = evaluate(d, 1);
-        list.items
-            .iter()
-            .filter(|i| i.stroke.is_some())
-            .map(|i| i.path.cmds.iter().filter(|c| matches!(c, anicraft_geom::PathCmd::MoveTo(_))).count())
-            .sum::<usize>()
+        list.items.iter().filter(|i| i.stroke.is_some()).map(|i| i.path.cmds.iter().filter(|c| matches!(c, anicraft_geom::PathCmd::MoveTo(_))).count()).sum::<usize>()
     };
     let solid = solid_stroke();
     assert_eq!(subpaths(&polygon_runs_doc(&solid)), 1, "solid runs join into one outline");
@@ -1323,27 +1151,13 @@ fn layers_long_outlines_and_long_libraries_count_as_work() {
     for i in 0..(8 * crate::eval::PATH_COMMANDS_PER_UNIT) {
         path.line_to(Vec2::new(i as f32, (i % 7) as f32));
     }
-    let shape = Arc::make_mut(
-        &mut Arc::make_mut(&mut Arc::make_mut(&mut Arc::make_mut(&mut heavy.library[last]).timeline.layers[0]).keyframes[0]).elements[0],
-    );
+    let shape = Arc::make_mut(&mut Arc::make_mut(&mut Arc::make_mut(&mut Arc::make_mut(&mut heavy.library[last]).timeline.layers[0]).keyframes[0]).elements[0]);
     shape.kind = ElementKind::Shape(Shape::filled(path, Paint::Solid(Rgba::BLACK)));
     let dl = evaluate(&heavy, 0);
     assert!(dl.left_out && dl.items.len() * 2 < plain, "{} of {plain}", dl.items.len());
     // The same symbols behind several thousand others: every lookup walks past them.
     let mut far = doubling_doc(31);
-    let mut library: Vec<Arc<Symbol>> = (0..8 * crate::eval::LIBRARY_ENTRIES_PER_UNIT as u64)
-        .map(|i| {
-            Arc::new(Symbol {
-                id: SymbolId(1_000_000 + i),
-                name: String::new(),
-                kind: SymbolKind::Graphic,
-                linkage: None,
-                scale_grid_kept: None,
-                scale_grid: None,
-                timeline: Timeline::default(),
-            })
-        })
-        .collect();
+    let mut library: Vec<Arc<Symbol>> = (0..8 * crate::eval::LIBRARY_ENTRIES_PER_UNIT as u64).map(|i| Arc::new(Symbol { id: SymbolId(1_000_000 + i), name: String::new(), kind: SymbolKind::Graphic, linkage: None, scale_grid_kept: None, scale_grid: None, timeline: Timeline::default() })).collect();
     library.append(&mut far.library);
     far.library = library;
     let dl = evaluate(&far, 0);
@@ -1436,8 +1250,11 @@ fn run_origins_match_the_backward_walk() {
         assert_eq!(gap_origins.instance_start(&gap, frame, id, sym), crate::eval::instance_start_oracle(&gap, frame, id, sym, &steps));
         assert_eq!(gap_origins.instance_start(&gap, frame, id, sym), want);
     }
-    let group_fixtures: Vec<(Layer, u32, u32)> =
-        vec![(run_origin_span_group_layer(), 7, 0), (grouped_movie_clip_layer(), 7, 7), (run_origin_group_then_direct_layer(), 7, 7)];
+    let group_fixtures: Vec<(Layer, u32, u32)> = vec![
+        (run_origin_span_group_layer(), 7, 0),
+        (grouped_movie_clip_layer(), 7, 7),
+        (run_origin_group_then_direct_layer(), 7, 7),
+    ];
     for (layer, frame, want) in group_fixtures {
         let built = RunOrigins::build(&layer);
         let steps = Cell::new(0);
@@ -1499,8 +1316,13 @@ fn instance_in_group(inst: &Element) -> Element {
 
 fn run_origin_span_group_layer() -> Layer {
     let sym = SymbolId(40);
-    let inst =
-        Element { id: ElementId(10), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::default(), kind: movie_clip_symbol(sym) };
+    let inst = Element {
+        id: ElementId(10),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: movie_clip_symbol(sym),
+    };
     let mut layer = movie_clip_instance_layer(5);
     let mut k = Keyframe::new(5, 5);
     k.elements.push(Arc::new(instance_in_group(&inst)));
@@ -1510,8 +1332,13 @@ fn run_origin_span_group_layer() -> Layer {
 
 fn run_origin_group_then_direct_layer() -> Layer {
     let sym = SymbolId(40);
-    let inst =
-        Element { id: ElementId(10), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::default(), kind: movie_clip_symbol(sym) };
+    let inst = Element {
+        id: ElementId(10),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: movie_clip_symbol(sym),
+    };
     let group = instance_in_group(&inst);
     let mut layer = Layer::new(LayerId(1), "clips");
     layer.keyframes.clear();
@@ -1549,8 +1376,13 @@ fn movie_clip_instance_on_layer(layer_id: LayerId, first: u32, last: u32) -> Lay
 
 fn grouped_movie_clip_layer() -> Layer {
     let sym = SymbolId(40);
-    let inst =
-        Element { id: ElementId(10), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::default(), kind: movie_clip_symbol(sym) };
+    let inst = Element {
+        id: ElementId(10),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: movie_clip_symbol(sym),
+    };
     let mut layer = movie_clip_instance_layer(5);
     let group = instance_in_group(&inst);
     for i in 5..10 {
@@ -1563,8 +1395,13 @@ fn grouped_movie_clip_layer() -> Layer {
 
 fn shared_nested_group_scene_layer(keys: usize) -> Layer {
     let sym = SymbolId(40);
-    let inst =
-        Element { id: ElementId(10), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::default(), kind: movie_clip_symbol(sym) };
+    let inst = Element {
+        id: ElementId(10),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: movie_clip_symbol(sym),
+    };
     let inner_group = Arc::new(instance_in_group(&inst));
     let mut outer_members = Timeline::default();
     let mut mid = Layer::new(LayerId(30), "mid");
