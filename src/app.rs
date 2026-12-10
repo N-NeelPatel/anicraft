@@ -4211,7 +4211,7 @@ impl App {
 
     /// The system clipboard's picture when it is newer than the artwork copied here.
     /// `None` when Paste should use AniCraft's own clipboard instead.
-    fn newer_system_picture(&self) -> Option<platform::ClipboardImage> {
+    fn newer_system_picture(&mut self) -> Option<platform::ClipboardImage> {
         if !self.system_clipboard {
             return None;
         }
@@ -4220,7 +4220,13 @@ impl App {
             return None;
         }
         let image = self.system_clipboard_image()?;
-        if !self.s.clipboard.is_empty() && self.stale_clipboard_image == Some(platform::clipboard_image_id(&image)) {
+        let id = platform::clipboard_image_id(&image);
+        if let Some(stale) = self.stale_clipboard_image
+            && stale != id
+        {
+            self.stale_clipboard_image = None;
+        }
+        if !self.s.clipboard.is_empty() && self.stale_clipboard_image == Some(id) {
             return None;
         }
         Some(image)
@@ -4538,8 +4544,14 @@ impl App {
         }
         // Ctrl/⌘+V with a picture on the clipboard never arrives as a key or a paste (#263).
         let swallowed = ctx.input(|i| self.swallowed_paste.frame(i));
-        if swallowed && self.paste_from_system() {
-            return;
+        if swallowed {
+            if self.paste_from_system() {
+                return;
+            }
+            if !self.s.clipboard.is_empty() {
+                self.invoke("edit.paste");
+                return;
+            }
         }
         let control = keys == crate::a11y::Keyboard::Control;
         if !control {
@@ -5354,7 +5366,7 @@ mod clipboard_picture_tests {
     use egui::{RawInput, Rect, pos2, vec2};
 
     fn picture(mark: u8) -> ClipboardImage {
-        ClipboardImage { width: 4, height: 4, rgba: [mark, 20, 30, 255].repeat(64) }
+        ClipboardImage { width: 4, height: 4, rgba: [mark, 20, 30, 255].repeat(16) }
     }
 
     fn elements(app: &App) -> usize {
@@ -5399,6 +5411,27 @@ mod clipboard_picture_tests {
     }
 
     #[test]
+    fn the_stale_marker_steps_aside_when_the_clipboard_picture_changes() {
+        let (_ctx, mut app) = copied_shape(true, picture(1));
+        assert!(app.newer_system_picture().is_none(), "the untouched stale picture stays rejected");
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image = Some(picture(2));
+            fake.text = None;
+        }
+        assert!(app.newer_system_picture().is_some());
+        {
+            let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+            fake.image = Some(picture(1));
+            fake.text = None;
+        }
+        assert!(
+            app.newer_system_picture().is_some(),
+            "the same picture on the clipboard again is new once something else appeared in between"
+        );
+    }
+
+    #[test]
     fn the_same_picture_put_back_after_copy_is_pasted() {
         let (_ctx, mut app) = copied_shape(false, picture(1));
         let fake = app.clipboard_fake.as_ref().expect("the stand-in clipboard");
@@ -5420,6 +5453,37 @@ mod clipboard_picture_tests {
         app.invoke("edit.paste");
         assert!(elements(&app) > before, "the note means the copied artwork is newer");
         assert_eq!(app.s.doc.bitmaps.len(), bitmaps, "the picture beside the note was not pasted");
+    }
+
+    fn swallowed_ctrl_v(ctx: &egui::Context, app: &mut App) {
+        use egui::{Event, Key, Modifiers};
+        let ctrl = Modifiers::COMMAND | Modifiers::CTRL;
+        let release = Event::Key { key: Key::V, physical_key: None, pressed: false, repeat: false, modifiers: ctrl };
+        let screen = RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 940.0))), ..Default::default() };
+        ctx.run_ui(screen.clone(), |ui| app.frame(ui)).textures_delta.clear();
+        ctx.run_ui(RawInput { time: Some(1.0), events: vec![Event::ModifiersChanged(ctrl)], screen_rect: screen.screen_rect, ..Default::default() }, |ui| app.frame(ui)).textures_delta.clear();
+        ctx.run_ui(RawInput { time: Some(1.1), events: vec![release], screen_rect: screen.screen_rect, ..Default::default() }, |ui| app.frame(ui)).textures_delta.clear();
+    }
+
+    #[test]
+    fn a_swallowed_ctrl_v_pastes_the_copied_artwork_when_the_stale_picture_is_rejected() {
+        let (ctx, mut app) = copied_shape(true, picture(1));
+        let (before, bitmaps) = (elements(&app), app.s.doc.bitmaps.len());
+        swallowed_ctrl_v(&ctx, &mut app);
+        assert!(elements(&app) > before, "paste used the copied shape");
+        assert_eq!(app.s.doc.bitmaps.len(), bitmaps, "the stale picture was not pasted");
+    }
+
+    #[test]
+    fn a_swallowed_ctrl_v_pastes_a_different_clipboard_picture() {
+        let (ctx, mut app) = copied_shape(true, picture(1));
+        let fake = app.clipboard_fake.as_mut().expect("the stand-in clipboard");
+        fake.image = Some(picture(2));
+        fake.text = None;
+        let (before, bitmaps) = (elements(&app), app.s.doc.bitmaps.len());
+        swallowed_ctrl_v(&ctx, &mut app);
+        assert!(app.s.doc.bitmaps.len() > bitmaps, "the different picture became a bitmap");
+        assert!(elements(&app) > before, "the pasted bitmap is on the stage");
     }
 }
 
