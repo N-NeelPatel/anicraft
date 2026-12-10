@@ -1282,3 +1282,65 @@ fn run_origins_build_scales_with_keys_not_lookups() {
     assert!(built <= keys as u32, "build should touch at most one step per keyframe through {frame}, got {built}");
     assert!(oracle_steps > built.saturating_mul(lookups as u32) / 2, "oracle {oracle_steps} vs build {built} over {lookups} lookups");
 }
+
+fn grouped_movie_clip_layer() -> Layer {
+    let sym = SymbolId(40);
+    let inst = Element {
+        id: ElementId(10),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: movie_clip_symbol(sym),
+    };
+    let mut layer = movie_clip_instance_layer(5);
+    let mut members = Timeline::default();
+    let mut gl = Layer::new(LayerId(2), "inner");
+    gl.keyframes.clear();
+    let mut gk = Keyframe::new(0, 10);
+    gk.elements.push(Arc::new(inst));
+    gl.keyframes.push(Arc::new(gk));
+    members.layers.push(Arc::new(gl));
+    let group = Element {
+        id: ElementId(20),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: ElementKind::Group { members },
+    };
+    for i in 5..10 {
+        let mut k = Keyframe::new(i, 1);
+        k.elements.push(Arc::new(group.clone()));
+        layer.keyframes.push(Arc::new(k));
+    }
+    layer
+}
+
+#[test]
+fn run_origin_continues_when_instance_moves_into_a_group() {
+    let layer = grouped_movie_clip_layer();
+    let sym = SymbolId(40);
+    let mut o = RunOrigins::new();
+    let at = o.instance_start_at(&layer, 7, ElementId(10), sym);
+    let steps = Cell::new(0);
+    let walk = crate::eval::instance_start_oracle(&layer, 7, ElementId(10), sym, &steps);
+    assert_eq!(at, 0, "run should continue from direct keys into grouped keys");
+    assert_eq!(at, walk);
+}
+
+#[test]
+fn run_origin_cache_extends_across_frames_without_rebuilding_prefix() {
+    let keys = 200;
+    let layer = movie_clip_instance_layer(keys);
+    let sym = SymbolId(40);
+    take_run_origin_keyframe_steps();
+    let cache = RunOriginCache::default();
+    let _ = cache.instance_start_at(&layer, 50, ElementId(10), sym);
+    let first = take_run_origin_keyframe_steps();
+    let _ = cache.instance_start_at(&layer, keys as u32 - 1, ElementId(10), sym);
+    let second = take_run_origin_keyframe_steps();
+    assert_eq!(first, 51);
+    assert_eq!(second, (keys as u32).saturating_sub(first), "second call should extend through frame {}, not rebuild", keys - 1);
+    take_run_origin_keyframe_steps();
+    let _ = cache.instance_start_at(&layer, keys as u32 - 1, ElementId(10), sym);
+    assert_eq!(take_run_origin_keyframe_steps(), 0, "table already covered this frame");
+}

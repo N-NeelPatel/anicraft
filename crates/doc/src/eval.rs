@@ -242,12 +242,18 @@ pub fn evaluate(doc: &Document, frame: u32) -> DisplayList {
     evaluate_scene_camera(doc, scene, local)
 }
 
+/// [`evaluate`] while reusing per-layer [`RunOrigins`] tables in `cache` (frame-by-frame exports).
+pub fn evaluate_with_run_origins(doc: &Document, frame: u32, cache: &RunOriginCache) -> DisplayList {
+    let (scene, local) = doc.locate(frame);
+    evaluate_scene_camera_with_run_origins(doc, scene, local, cache)
+}
+
 /// Evaluates scene `scene`'s timeline at its own `frame` in stage space, the camera not
 /// applied: what the stage shows while editing (and what picking and bounds use).
 pub fn evaluate_scene(doc: &Document, scene: usize, frame: u32) -> DisplayList {
     let mut out = DisplayList::default();
     let work = Work::new(MAX_EVAL_ELEMENTS);
-    eval_timeline(doc, doc.timeline(scene), frame, &Ctx::top(Affine::IDENTITY, &work), &mut out, None);
+    eval_timeline(doc, doc.timeline(scene), frame, &Ctx::top(Affine::IDENTITY, &work), &mut out, None, None);
     out.left_out = work.ran_out();
     out
 }
@@ -258,7 +264,7 @@ pub fn evaluate_scene(doc: &Document, scene: usize, frame: u32) -> DisplayList {
 pub fn evaluate_timeline(doc: &Document, tl: &Timeline, frame: u32) -> DisplayList {
     let mut out = DisplayList::default();
     let work = Work::new(MAX_EVAL_ELEMENTS);
-    eval_timeline(doc, tl, frame, &Ctx::top(Affine::IDENTITY, &work), &mut out, None);
+    eval_timeline(doc, tl, frame, &Ctx::top(Affine::IDENTITY, &work), &mut out, None, None);
     out.left_out = work.ran_out();
     out
 }
@@ -270,7 +276,7 @@ pub fn evaluate_timeline(doc: &Document, tl: &Timeline, frame: u32) -> DisplayLi
 pub fn evaluate_timeline_at(doc: &Document, tl: &Timeline, frame: u32, xf: Affine) -> DisplayList {
     let mut out = DisplayList::default();
     let work = Work::new(MAX_EVAL_ELEMENTS);
-    eval_timeline(doc, tl, frame, &Ctx::top(xf, &work), &mut out, None);
+    eval_timeline(doc, tl, frame, &Ctx::top(xf, &work), &mut out, None, None);
     out.left_out = work.ran_out();
     out
 }
@@ -279,10 +285,18 @@ pub fn evaluate_timeline_at(doc: &Document, tl: &Timeline, frame: u32, xf: Affin
 /// layer shifted by its depth, the camera's tint over everything (ADR 0027). Without a camera
 /// this is [`evaluate_scene`].
 pub fn evaluate_scene_camera(doc: &Document, scene: usize, frame: u32) -> DisplayList {
+    evaluate_scene_camera_inner(doc, scene, frame, None)
+}
+
+fn evaluate_scene_camera_with_run_origins(doc: &Document, scene: usize, frame: u32, cache: &RunOriginCache) -> DisplayList {
+    evaluate_scene_camera_inner(doc, scene, frame, Some(cache))
+}
+
+fn evaluate_scene_camera_inner(doc: &Document, scene: usize, frame: u32, run_origin_cache: Option<&RunOriginCache>) -> DisplayList {
     let tl = doc.timeline(scene);
     let mut out = DisplayList::default();
     let work = Work::new(MAX_EVAL_ELEMENTS);
-    eval_timeline(doc, tl, frame, &Ctx::through(tl.camera_at(frame, &doc.stage), &work), &mut out, None);
+    eval_timeline(doc, tl, frame, &Ctx::through(tl.camera_at(frame, &doc.stage), &work), &mut out, None, run_origin_cache);
     out.left_out = work.ran_out();
     out
 }
@@ -295,7 +309,7 @@ pub fn evaluate_player(doc: &Document, state: &PlayerState) -> DisplayList {
     let work = Work::new(MAX_EVAL_ELEMENTS);
     let play = Play { state, path: Vec::new() };
     let tl = doc.timeline(state.scene);
-    eval_timeline(doc, tl, state.root.frame, &Ctx::through(tl.camera_at(state.root.frame, &doc.stage), &work), &mut out, Some(&play));
+    eval_timeline(doc, tl, state.root.frame, &Ctx::through(tl.camera_at(state.root.frame, &doc.stage), &work), &mut out, Some(&play), None);
     out.left_out = work.ran_out();
     out
 }
@@ -310,7 +324,7 @@ pub(crate) fn evaluate_symbol(doc: &Document, tl: &Timeline, frame: u32, xf: Aff
     let mut cx = Ctx::top(xf, work);
     cx.depth = 1;
     cx.stage = false;
-    eval_timeline(doc, tl, frame, &cx, &mut out, play);
+    eval_timeline(doc, tl, frame, &cx, &mut out, play, None);
     out.left_out = work.ran_out();
     out
 }
@@ -855,8 +869,8 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn instance_holds(k: &crate::Keyframe, id: ElementId, symbol: SymbolId) -> bool {
-    k.elements.iter().any(|e| e.id == id && matches!(e.kind, ElementKind::Symbol { symbol: s, .. } if s == symbol))
+fn keyframe_holds_symbol(k: &crate::Keyframe, id: ElementId, symbol: SymbolId) -> bool {
+    crate::expand_groups(&k.elements).iter().any(|e| e.id == id && matches!(e.kind, ElementKind::Symbol { symbol: s, .. } if s == symbol))
 }
 
 /// Run start frames for symbol instances on one layer, grown forward through keyframe indices
@@ -893,16 +907,12 @@ impl RunOrigins {
             tests::note_run_origin_keyframe();
             let Some(kf) = layer.keyframes.get(i) else { break };
             let mut map = HashMap::new();
-            for el in kf.elements.iter() {
+            for el in crate::expand_groups(&kf.elements).iter() {
                 let ElementKind::Symbol { symbol, .. } = &el.kind else { continue };
                 let key = (el.id, *symbol);
                 let run = if i > 0 {
                     let prev = &layer.keyframes[i - 1];
-                    if prev.end() == kf.start && instance_holds(prev, el.id, *symbol) {
-                        self.starts[i - 1].get(&key).copied().unwrap_or(kf.start)
-                    } else {
-                        kf.start
-                    }
+                    if prev.end() == kf.start { self.starts[i - 1].get(&key).copied().unwrap_or(kf.start) } else { kf.start }
                 } else {
                     kf.start
                 };
@@ -922,18 +932,51 @@ impl RunOrigins {
     /// The first frame of the unbroken run of keyframes on `layer`, up to `frame`, that hold
     /// element `id` as an instance of `symbol`.
     pub fn instance_start(&self, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
-        let Some(i) = layer.keyframe_index_at(frame) else { return frame };
-        if let Some(&s) = self.starts.get(i).and_then(|m| m.get(&(id, symbol))) {
+        let Some(mut i) = layer.keyframe_index_at(frame) else { return frame };
+        let key = (id, symbol);
+        if let Some(&s) = self.starts.get(i).and_then(|m| m.get(&key)) {
             return s;
         }
-        layer.keyframes.get(i).map(|k| k.start).unwrap_or(frame)
+        let mut start = layer.keyframes.get(i).map_or(frame, |k| k.start);
+        while let Some(prev) = i.checked_sub(1).and_then(|p| layer.keyframes.get(p)) {
+            if prev.end() != start {
+                break;
+            }
+            if let Some(&s) = self.starts.get(i - 1).and_then(|m| m.get(&key)) {
+                return s;
+            }
+            if keyframe_holds_symbol(prev, id, symbol) {
+                start = prev.start;
+                i -= 1;
+            } else {
+                break;
+            }
+        }
+        start
+    }
+}
+
+/// Reused [`RunOrigins`] tables across many [`evaluate_with_run_origins`] calls (exports).
+#[derive(Clone, Debug, Default)]
+pub struct RunOriginCache {
+    by_layer: RefCell<HashMap<u64, RunOrigins>>,
+}
+
+impl RunOriginCache {
+    /// Movie-clip run start on `layer`, growing that layer's table only as far as `frame` needs.
+    pub fn instance_start_at(&self, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+        let mut map = self.by_layer.borrow_mut();
+        map.entry(layer.id.0).or_default().instance_start_at(layer, frame, id, symbol)
     }
 }
 
 /// First movie-clip run start on a layer during one evaluation: builds the table at most once,
 /// and only through the keyframe that covers `frame`.
-fn movie_clip_start(origins: &OnceCell<RefCell<RunOrigins>>, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
-    origins.get_or_init(RefCell::default).borrow_mut().instance_start_at(layer, frame, id, symbol)
+fn movie_clip_start(lc: &LayerCtx<'_>, layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId) -> u32 {
+    if let Some(cache) = lc.run_origin_cache {
+        return cache.instance_start_at(layer, frame, id, symbol);
+    }
+    lc.local_origins.get_or_init(RefCell::default).borrow_mut().instance_start_at(layer, frame, id, symbol)
 }
 
 /// The first frame of the unbroken run of keyframes on `layer`, up to `frame`, that hold
@@ -948,7 +991,7 @@ pub(crate) fn instance_start_oracle(layer: &Layer, frame: u32, id: ElementId, sy
     let mut start = layer.keyframes.get(i).map_or(frame, |k| k.start);
     while let Some(prev) = i.checked_sub(1).and_then(|p| layer.keyframes.get(p)) {
         steps.set(steps.get().saturating_add(1));
-        if prev.end() != start || !instance_holds(prev, id, symbol) {
+        if prev.end() != start || !keyframe_holds_symbol(prev, id, symbol) {
             break;
         }
         start = prev.start;
@@ -1042,7 +1085,15 @@ fn follow(g: &PathWalk, orient: bool, from: &Affine, to: &Affine, t: f32, tw: Af
     if out.is_finite() { out } else { tw }
 }
 
-fn eval_timeline(doc: &Document, tl: &Timeline, frame: u32, cx: &Ctx<'_>, out: &mut DisplayList, play: Option<&Play<'_>>) {
+fn eval_timeline(
+    doc: &Document,
+    tl: &Timeline,
+    frame: u32,
+    cx: &Ctx<'_>,
+    out: &mut DisplayList,
+    play: Option<&Play<'_>>,
+    run_origin_cache: Option<&RunOriginCache>,
+) {
     if cx.depth > MAX_SYMBOL_DEPTH {
         return;
     }
@@ -1135,9 +1186,20 @@ fn eval_timeline(doc: &Document, tl: &Timeline, frame: u32, cx: &Ctx<'_>, out: &
         // Data bindings (ADR 0118): a table's column in place of a bound instance's property.
         let elements = doc.bound_elements(elements, frame);
         let merged = std::cell::Cell::new(usize::MAX);
-        let run_origins = OnceCell::new();
-        let lc =
-            LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, merged: &merged, run_origins: &run_origins };
+        let local_origins = OnceCell::new();
+        let lc = LayerCtx {
+            layer,
+            frame,
+            kf_start,
+            clip,
+            masks,
+            guide,
+            outline: layer_outline,
+            xf: layer_xf,
+            merged: &merged,
+            local_origins: &local_origins,
+            run_origin_cache,
+        };
         // A layer below full opacity (its own, or a folder's it is in; ADR 0111) fades as one:
         // its artwork composites in a group, and the group blends at the layer's opacity, so
         // its overlapping parts don't show through each other. The layer's effects and the
@@ -1180,7 +1242,8 @@ struct LayerCtx<'a> {
     /// (`usize::MAX` before the first): a merged shape that goes in at that length follows
     /// another of the same drawing ([`DisplayItem::joins`]).
     merged: &'a std::cell::Cell<usize>,
-    run_origins: &'a OnceCell<RefCell<RunOrigins>>,
+    local_origins: &'a OnceCell<RefCell<RunOrigins>>,
+    run_origin_cache: Option<&'a RunOriginCache>,
 }
 
 fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, out: &mut DisplayList, play: Option<&Play<'_>>) {
@@ -1189,7 +1252,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
     if !cx.work.visit(el) {
         return;
     }
-    let LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, merged: _, run_origins } = *lc;
+    let LayerCtx { layer, frame, kf_start, clip, masks, guide, outline: layer_outline, xf: layer_xf, .. } = *lc;
     // In the player, a symbol instance has its own path, and maybe properties a script set.
     let child = match (&el.kind, play) {
         (ElementKind::Symbol { .. }, Some(p)) => Some(p.child(el.id)),
@@ -1333,7 +1396,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
                 (SymbolKind::Button, Some(c)) => c.state.button_frame(&c.path, len),
                 // A movie clip plays its own timeline on a loop from when the instance
                 // appeared, carrying on across keyframes that hold the same instance.
-                (SymbolKind::MovieClip, None) => frame.saturating_sub(movie_clip_start(run_origins, layer, frame, el.id, *symbol)) % len.max(1),
+                (SymbolKind::MovieClip, None) => frame.saturating_sub(movie_clip_start(lc, layer, frame, el.id, *symbol)) % len.max(1),
                 // While editing, a button shows its Up frame.
                 (SymbolKind::Button, None) => 0,
             };
@@ -1355,7 +1418,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
             // A symbol with 9-slice guides, scaled: its shapes are sliced (ADR 0055).
             let slice = crate::nine_slice::slicing(doc, sym, &el.transform).map(|s| Slicing { post: layer_xf.mul(&s.post), ..s });
             let inner = Ctx { work: cx.work, xf, color, depth: cx.depth + 1, root: Some((root_layer, root_el)), outline: layer_outline, stage: cx.stage, clip, masks, guide, group, camera: None, slice };
-            eval_timeline(doc, &sym.timeline, local, &inner, out, child.as_ref());
+            eval_timeline(doc, &sym.timeline, local, &inner, out, child.as_ref(), lc.run_origin_cache);
         }
     }
 }
