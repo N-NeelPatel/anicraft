@@ -76,12 +76,8 @@ fn clamp_pos_to_monitors_native(window_size_native: Vec2, monitors: &[MonitorLay
     let Some(active) = find_active_monitor_native(window_size_native, position_px, monitors) else {
         return;
     };
-    let window_size_px = window_size_native * active.scale_factor
-        + if cfg!(target_os = "windows") {
-            Vec2::new(0.0, 32.0 * active.scale_factor)
-        } else {
-            Vec2::ZERO
-        };
+    let window_size_px =
+        window_size_native * active.scale_factor + if cfg!(target_os = "windows") { Vec2::new(0.0, 32.0 * active.scale_factor) } else { Vec2::ZERO };
     let monitor_rect = active.rect_px;
     let max_pos = monitor_rect.min + (monitor_rect.size() - window_size_px).max(Vec2::ZERO);
     *position_px = position_px.clamp(monitor_rect.min, max_pos);
@@ -112,6 +108,17 @@ pub(crate) struct Snapshot {
     size: [f32; 2],
     maximized: bool,
     fullscreen: bool,
+}
+
+/// Interface zoom from `Context::zoom_factor()` versus the zoom used when egui-winit measured viewport rects.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ViewportZoom {
+    interface: f32,
+    measurement: f32,
+}
+
+fn viewport_zoom(interface: f32, previous_interface: f32) -> ViewportZoom {
+    ViewportZoom { interface: points_scale(interface), measurement: points_scale(previous_interface) }
 }
 
 fn points_scale(scale: f32) -> f32 {
@@ -173,25 +180,37 @@ pub fn snapshot_from_viewport(
     keep_pos: bool,
     normal_pos: Option<[f32; 2]>,
     normal_size: Option<[f32; 2]>,
-    interface_zoom: f32,
+    zoom: ViewportZoom,
     native_maximized: Option<bool>,
 ) -> Option<Snapshot> {
     if vp.minimized == Some(true) {
         return None;
     }
-    let scale = points_scale(interface_zoom);
     let maximized = viewport_maximized(vp, native_maximized);
     let fullscreen = vp.fullscreen.unwrap_or(false);
     if maximized || fullscreen {
         return Some(Snapshot { pos: normal_pos, size: normal_size.unwrap_or(DEFAULT_INNER), maximized, fullscreen });
     }
-    let content = vp.inner_rect.or(screen_rect)?;
-    if content.width() <= 0.0 || content.height() <= 0.0 {
-        return None;
-    }
-    let size = rect_size(content, scale);
+    let size = if let Some(inner) = vp.inner_rect {
+        if inner.width() <= 0.0 || inner.height() <= 0.0 {
+            return None;
+        }
+        rect_size(inner, zoom.measurement)
+    } else {
+        let screen = screen_rect?;
+        if screen.width() <= 0.0 || screen.height() <= 0.0 {
+            return None;
+        }
+        rect_size(screen, zoom.interface)
+    };
     let pos = if keep_pos {
-        vp.outer_rect.or(screen_rect).map(|r| rect_origin(r, scale))
+        if let Some(outer) = vp.outer_rect {
+            Some(rect_origin(outer, zoom.measurement))
+        } else if vp.inner_rect.is_none() {
+            screen_rect.map(|r| rect_origin(r, zoom.interface))
+        } else {
+            normal_pos
+        }
     } else {
         normal_pos
     };
@@ -293,13 +312,15 @@ pub fn remember(app: &mut App, ctx: &egui::Context, native: Option<NativeChrome>
     let keep_pos = platform::window_positions();
     let normal_pos = app.prefs.main_window_pos;
     let normal_size = app.prefs.main_window_size;
-    let zoom = ctx.zoom_factor();
+    let interface_zoom = ctx.zoom_factor();
+    let zoom = viewport_zoom(interface_zoom, app.main_window_last_zoom);
     let native_maximized = native.map(|n| n.maximized);
-    let Some(snap) = ctx.input(|i| {
-        snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, native_maximized)
-    }) else {
+    let Some(snap) =
+        ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, native_maximized))
+    else {
         return;
     };
+    app.main_window_last_zoom = interface_zoom;
     if app.main_window_snap == Some(snap) {
         return;
     }
@@ -315,8 +336,12 @@ pub fn remember(app: &mut App, ctx: &egui::Context) {
     let keep_pos = platform::window_positions();
     let normal_pos = app.prefs.main_window_pos;
     let normal_size = app.prefs.main_window_size;
-    let zoom = ctx.zoom_factor();
-    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, None)) else { return };
+    let interface_zoom = ctx.zoom_factor();
+    let zoom = viewport_zoom(interface_zoom, app.main_window_last_zoom);
+    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, None)) else {
+        return;
+    };
+    app.main_window_last_zoom = interface_zoom;
     if app.main_window_snap == Some(snap) {
         return;
     }
@@ -352,6 +377,14 @@ mod tests {
         }
     }
 
+    fn zoom(interface: f32) -> ViewportZoom {
+        viewport_zoom(interface, interface)
+    }
+
+    fn zoom_transition(interface: f32, measurement: f32) -> ViewportZoom {
+        ViewportZoom { interface: points_scale(interface), measurement: points_scale(measurement) }
+    }
+
     #[test]
     fn prefs_round_trip_main_window_fields() {
         let json = r#"{"main_window_pos": [40.0, 32.0], "main_window_size": [1280.0, 800.0], "main_window_maximized": true, "main_window_fullscreen": false}"#;
@@ -376,12 +409,8 @@ mod tests {
 
     #[test]
     fn launch_applies_normal_geometry_before_maximized() {
-        let p = Prefs {
-            main_window_size: Some([1200.0, 700.0]),
-            main_window_pos: Some([80.0, 60.0]),
-            main_window_maximized: true,
-            ..Default::default()
-        };
+        let p =
+            Prefs { main_window_size: Some([1200.0, 700.0]), main_window_pos: Some([80.0, 60.0]), main_window_maximized: true, ..Default::default() };
         let b = viewport_from_prefs(&p, "AniCraft");
         assert_eq!(b.inner_size, Some(Vec2::new(1200.0, 700.0)));
         if platform::window_positions() {
@@ -410,22 +439,43 @@ mod tests {
 
     #[test]
     fn snapshot_stores_viewport_times_zoom_for_viewport_builder() {
-        let z = 0.8_f32;
-        let inner = [1280.0_f32, 752.0];
-        let outer = [40.0_f32, 24.0];
-        let snap = snapshot_from_viewport(&vp(inner, outer, Some(false), Some(false), None), None, true, None, None, z, None).unwrap();
-        assert_eq!(snap.size, native_logical_from_viewport_points([inner[0], inner[1]], z).map(|v| v.round()));
-        assert_eq!(
-            snap.pos,
-            Some(native_logical_from_viewport_points(outer, z).map(|v| v.round())),
-        );
+        let snap =
+            snapshot_from_viewport(&vp([1280.0, 752.0], [40.0, 24.0], Some(false), Some(false), None), None, true, None, None, zoom(0.8), None)
+                .unwrap();
+        assert_eq!(snap.size, [1024.0, 602.0]);
+        assert_eq!(snap.pos, Some([32.0, 19.0]));
+    }
+
+    #[test]
+    fn snapshot_on_zoom_transition_uses_measurement_zoom_not_context_zoom() {
+        let snap = snapshot_from_viewport(
+            &vp([1200.0, 700.0], [500.0, 100.0], Some(false), Some(false), None),
+            None,
+            true,
+            None,
+            None,
+            zoom_transition(1.25, 1.0),
+            None,
+        )
+        .unwrap();
+        assert_eq!(snap.size, [1200.0, 700.0]);
+        assert_eq!(snap.pos, Some([500.0, 100.0]));
+    }
+
+    #[test]
+    fn snapshot_after_zoom_stable_uses_current_zoom() {
+        let snap =
+            snapshot_from_viewport(&vp([960.0, 560.0], [400.0, 80.0], Some(false), Some(false), None), None, true, None, None, zoom(1.25), None)
+                .unwrap();
+        assert_eq!(snap.size, [1200.0, 700.0]);
+        assert_eq!(snap.pos, Some([500.0, 100.0]));
     }
 
     #[test]
     fn snapshot_uses_screen_rect_when_inner_is_missing() {
         let vp = ViewportInfo { maximized: Some(false), fullscreen: Some(false), ..Default::default() };
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1400.0, 900.0));
-        let snap = snapshot_from_viewport(&vp, Some(screen), false, None, None, 1.0, None).unwrap();
+        let snap = snapshot_from_viewport(&vp, Some(screen), false, None, None, zoom(1.0), None).unwrap();
         assert_eq!(snap.size, [1400.0, 900.0]);
         assert_eq!(snap.pos, None);
     }
@@ -433,7 +483,7 @@ mod tests {
     #[test]
     fn snapshot_skips_minimized() {
         let vp = ViewportInfo { minimized: Some(true), ..Default::default() };
-        assert!(snapshot_from_viewport(&vp, None, true, None, None, 1.0, None).is_none());
+        assert!(snapshot_from_viewport(&vp, None, true, None, None, zoom(1.0), None).is_none());
     }
 
     #[test]
@@ -444,7 +494,7 @@ mod tests {
             true,
             Some([40.0, 30.0]),
             Some([1280.0, 800.0]),
-            1.0,
+            zoom(1.0),
             None,
         )
         .unwrap();
@@ -461,7 +511,7 @@ mod tests {
             true,
             Some([12.0, 8.0]),
             Some([1000.0, 640.0]),
-            1.0,
+            zoom(1.0),
             None,
         )
         .unwrap();
@@ -472,13 +522,24 @@ mod tests {
 
     #[test]
     fn snapshot_keeps_prior_pos_on_wayland() {
-        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [0.0, 0.0], Some(false), Some(false), None), None, false, Some([12.0, 8.0]), Some([1200.0, 700.0]), 1.0, None).unwrap();
+        let snap = snapshot_from_viewport(
+            &vp([1400.0, 900.0], [0.0, 0.0], Some(false), Some(false), None),
+            None,
+            false,
+            Some([12.0, 8.0]),
+            Some([1200.0, 700.0]),
+            zoom(1.0),
+            None,
+        )
+        .unwrap();
         assert_eq!(snap.pos, Some([12.0, 8.0]));
     }
 
     #[test]
     fn snapshot_reads_outer_place_when_positions_are_known() {
-        let snap = snapshot_from_viewport(&vp([1400.0, 900.0], [50.0, 40.0], Some(false), Some(false), None), None, true, None, None, 1.0, None).unwrap();
+        let snap =
+            snapshot_from_viewport(&vp([1400.0, 900.0], [50.0, 40.0], Some(false), Some(false), None), None, true, None, None, zoom(1.0), None)
+                .unwrap();
         assert_eq!(snap.pos, Some([50.0, 40.0]));
         assert_eq!(snap.size, [1400.0, 900.0]);
     }
@@ -499,7 +560,7 @@ mod tests {
             true,
             Some([40.0, 30.0]),
             Some([1280.0, 800.0]),
-            1.0,
+            zoom(1.0),
             Some(true),
         )
         .unwrap();
@@ -517,7 +578,7 @@ mod tests {
             monitor_size: Some(Vec2::new(1920.0, 1080.0)),
             ..Default::default()
         };
-        let snap = snapshot_from_viewport(&vp, None, true, Some([10.0, 8.0]), Some([1200.0, 700.0]), 1.0, None).unwrap();
+        let snap = snapshot_from_viewport(&vp, None, true, Some([10.0, 8.0]), Some([1200.0, 700.0]), zoom(1.0), None).unwrap();
         #[cfg(target_os = "macos")]
         assert!(snap.maximized);
         #[cfg(not(target_os = "macos"))]
@@ -526,40 +587,22 @@ mod tests {
 
     #[test]
     fn launch_drops_corner_on_disconnected_monitor_mac_style() {
-        let monitors = [MonitorLayout {
-            rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)),
-            scale_factor: 1.0,
-        }];
-        assert_eq!(
-            launch_position_fix(Os::Mac, [3000.0, 100.0], [1200.0, 800.0], 1.0, &monitors),
-            LaunchPositionFix::Drop
-        );
-        assert_eq!(
-            launch_position_fix(Os::Mac, [100.0, 80.0], [1200.0, 800.0], 1.0, &monitors),
-            LaunchPositionFix::Unchanged
-        );
+        let monitors = [MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)), scale_factor: 1.0 }];
+        assert_eq!(launch_position_fix(Os::Mac, [3000.0, 100.0], [1200.0, 800.0], 1.0, &monitors), LaunchPositionFix::Drop);
+        assert_eq!(launch_position_fix(Os::Mac, [100.0, 80.0], [1200.0, 800.0], 1.0, &monitors), LaunchPositionFix::Unchanged);
     }
 
     #[test]
     fn launch_leaves_on_screen_position_unchanged_on_linux_x11() {
-        let monitors = [MonitorLayout {
-            rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)),
-            scale_factor: 1.0,
-        }];
-        assert_eq!(
-            launch_position_fix(Os::Linux, [100.0, 80.0], [1200.0, 800.0], 1.0, &monitors),
-            LaunchPositionFix::Unchanged
-        );
+        let monitors = [MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)), scale_factor: 1.0 }];
+        assert_eq!(launch_position_fix(Os::Linux, [100.0, 80.0], [1200.0, 800.0], 1.0, &monitors), LaunchPositionFix::Unchanged);
     }
 
     #[test]
     fn launch_clamps_disconnected_monitor_on_windows() {
         let monitors = [
             MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)), scale_factor: 1.0 },
-            MonitorLayout {
-                rect_px: Rect::from_min_size(Pos2::new(1920.0, 0.0), Vec2::new(1920.0, 1080.0)),
-                scale_factor: 1.0,
-            },
+            MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(1920.0, 0.0), Vec2::new(1920.0, 1080.0)), scale_factor: 1.0 },
         ];
         // A corner that belonged to a monitor to the right of the pair, now disconnected.
         let fix = launch_position_fix(Os::Windows, [4200.0, 40.0], [1200.0, 800.0], 1.0, &monitors);
@@ -571,14 +614,8 @@ mod tests {
 
     #[test]
     fn windows_launch_unchanged_when_saved_geometry_fits_native_scale() {
-        let monitors = [MonitorLayout {
-            rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)),
-            scale_factor: 1.0,
-        }];
+        let monitors = [MonitorLayout { rect_px: Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0)), scale_factor: 1.0 }];
         // 1920×1080 @ scale 1; saved native-logical [500, 100] + 1200×700 (session may use interface zoom 1.25).
-        assert_eq!(
-            launch_position_fix(Os::Windows, [500.0, 100.0], [1200.0, 700.0], 1.0, &monitors),
-            LaunchPositionFix::Unchanged,
-        );
+        assert_eq!(launch_position_fix(Os::Windows, [500.0, 100.0], [1200.0, 700.0], 1.0, &monitors), LaunchPositionFix::Unchanged,);
     }
 }

@@ -4,10 +4,10 @@
 use crate::a11y::Named;
 use crate::theme::{self, T};
 use crate::{autosave, dialogs, keymap, menus, motion_editor, panels, pathtools, platform, prefs, stage, timeline};
-use std::collections::HashSet;
 use anicraft_engine::{Session, commands};
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,7 +81,35 @@ impl Tool {
         matches!(self, Tool::Rect | Tool::Oval | Tool::RectPrimitive | Tool::OvalPrimitive)
     }
 
-    pub const ALL: [Tool; 27] = [Tool::Select, Tool::Subselect, Tool::Lasso, Tool::Transform, Tool::Warp, Tool::GradientTransform, Tool::Width, Tool::Bone, Tool::Bind, Tool::Pen, Tool::Text, Tool::Pencil, Tool::Brush, Tool::PaintBrush, Tool::Eraser, Tool::Rect, Tool::Oval, Tool::RectPrimitive, Tool::OvalPrimitive, Tool::Star, Tool::Line, Tool::PaintBucket, Tool::InkBottle, Tool::Eyedropper, Tool::Camera, Tool::Hand, Tool::Zoom];
+    pub const ALL: [Tool; 27] = [
+        Tool::Select,
+        Tool::Subselect,
+        Tool::Lasso,
+        Tool::Transform,
+        Tool::Warp,
+        Tool::GradientTransform,
+        Tool::Width,
+        Tool::Bone,
+        Tool::Bind,
+        Tool::Pen,
+        Tool::Text,
+        Tool::Pencil,
+        Tool::Brush,
+        Tool::PaintBrush,
+        Tool::Eraser,
+        Tool::Rect,
+        Tool::Oval,
+        Tool::RectPrimitive,
+        Tool::OvalPrimitive,
+        Tool::Star,
+        Tool::Line,
+        Tool::PaintBucket,
+        Tool::InkBottle,
+        Tool::Eyedropper,
+        Tool::Camera,
+        Tool::Hand,
+        Tool::Zoom,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -149,30 +177,66 @@ impl Tool {
     pub fn hint(self) -> &'static str {
         match self {
             Tool::Select => tr_noop!("Click to select, drag to move, drag on empty space to marquee-select. Shift adds to the selection."),
-            Tool::Subselect => tr_noop!("Click a shape to show its points; on a merged drawing, the points of everything connected to it. Drag points or handles to reshape (a shared point moves every shape that has it; a smooth point's handles stay in line, Alt moves one alone); Alt-drag an anchor to pull out curve handles; drag a line or fill to move everything connected. Shift adds to the point selection, drag on empty space to marquee points, arrow keys nudge them. Double-click an edge to add a point, Delete removes points, and right-click makes a point smooth or a corner. A motion path's points edit the same way (its ends stay), and so does the path of text on a path (the text follows)."),
-            Tool::Lasso => tr_noop!("Drag a freehand loop to select the parts of raw shapes inside it and objects wholly inside it. Shift adds to the selection, Esc cancels. The options change the mode: Polygon selects a straight-sided area from clicked corners, Magic Wand an area of colour in a broken-apart bitmap."),
-            Tool::Pen => tr_noop!("Click to place corner points, drag to pull smooth handles (Alt moves one handle, Shift keeps 45° steps). Click the first point to close; Enter, Esc or a double-click finishes. Click the last point to make it a corner, drag from it for a new handle, Alt-drag it to draw its curve again; Backspace removes it. On a selected path: click a point to make it a corner and again to delete it, click the outline to add a point, click an open end to continue it. Ctrl-click a path to select it. Points snap to points and lines while Snap to Objects is on."),
-            Tool::Text => tr_noop!("Click to type new text, or click text to edit it. Esc or a click elsewhere finishes. The options set the font, size and colour; double-click text with the Selection tool to edit it too."),
+            Tool::Subselect => tr_noop!(
+                "Click a shape to show its points; on a merged drawing, the points of everything connected to it. Drag points or handles to reshape (a shared point moves every shape that has it; a smooth point's handles stay in line, Alt moves one alone); Alt-drag an anchor to pull out curve handles; drag a line or fill to move everything connected. Shift adds to the point selection, drag on empty space to marquee points, arrow keys nudge them. Double-click an edge to add a point, Delete removes points, and right-click makes a point smooth or a corner. A motion path's points edit the same way (its ends stay), and so does the path of text on a path (the text follows)."
+            ),
+            Tool::Lasso => tr_noop!(
+                "Drag a freehand loop to select the parts of raw shapes inside it and objects wholly inside it. Shift adds to the selection, Esc cancels. The options change the mode: Polygon selects a straight-sided area from clicked corners, Magic Wand an area of colour in a broken-apart bitmap."
+            ),
+            Tool::Pen => tr_noop!(
+                "Click to place corner points, drag to pull smooth handles (Alt moves one handle, Shift keeps 45° steps). Click the first point to close; Enter, Esc or a double-click finishes. Click the last point to make it a corner, drag from it for a new handle, Alt-drag it to draw its curve again; Backspace removes it. On a selected path: click a point to make it a corner and again to delete it, click the outline to add a point, click an open end to continue it. Ctrl-click a path to select it. Points snap to points and lines while Snap to Objects is on."
+            ),
+            Tool::Text => tr_noop!(
+                "Click to type new text, or click text to edit it. Esc or a click elsewhere finishes. The options set the font, size and colour; double-click text with the Selection tool to edit it too."
+            ),
             Tool::Pencil => tr_noop!("Drag to draw freehand. The options bar sets Smooth, Straighten or Ink."),
-            Tool::Brush => tr_noop!("Drag to paint filled shapes in the fill colour (a click paints a dab). [ and ] change the size; the options set the brush, its shape, pressure, smoothing and paint mode."),
-            Tool::PaintBrush => tr_noop!("Drag to draw a line in the stroke colour whose width follows the pen's pressure and the brush's tapers. Shape it afterwards with the Width tool. [ and ] change the size; the options set the brush and its pressure curve."),
-            Tool::Eraser => tr_noop!("Drag to erase lines and fills drawn with Object Drawing off (drawing objects and symbols are kept). [ and ] change the size; the options set the shape and erase mode, and the Faucet deletes a whole fill or line with a click. Double-click the tool to erase everything on the stage."),
-            Tool::Width => tr_noop!("Hover a stroke to see its width points. Drag a point's handle to widen or narrow the stroke there (Alt: one side only), drag its dot to slide it along, or drag anywhere on the stroke to add a point. Click a point and press Delete to remove it."),
-            Tool::Bone => tr_noop!("Drag from one symbol instance to another to join them with a bone (they move to an armature layer), or drag inside a shape to draw a bone in it (the shape bends with its bones); start on a bone's end to continue the chain. Instances and shapes mix: from a shape's bone end, release over an instance to carry it; from an instance, release over a shape, then draw bones inside it from that bone's end. Click a bone to select it. Pose the armature by dragging bones or instances with the Selection tool."),
-            Tool::Bind => tr_noop!("Shows the points of shapes with bones: a square follows one bone, a triangle several. Click a bone to see the points it moves (filled). Click a point, or drag a box around points, to make them follow only that bone; Shift shares the bone with the ones they follow, Ctrl takes them from it. Turn on Paint Weights in Properties to brush the bone's influence on, off or smooth, shown as a heat map."),
-            Tool::Warp => tr_noop!("Click a shape or a bitmap to pin it (the first pin covers it with a warp mesh). Drag a pin to bend the artwork around the other pins; with one pin it moves. Click a pin and press Delete to remove it. A pin moved at another frame keys it, and pins tween."),
-            Tool::GradientTransform => tr_noop!("Click a shape with a gradient or bitmap fill to show its handles. Drag the centre to move the fill, the square to change its width, the circle to change its size, the knob to rotate it (Shift: 15° steps) and, on a radial gradient, the triangle to move its focal point. A bitmap fill also has a square for its height and diamonds to skew it. Each drag is one undo step."),
+            Tool::Brush => tr_noop!(
+                "Drag to paint filled shapes in the fill colour (a click paints a dab). [ and ] change the size; the options set the brush, its shape, pressure, smoothing and paint mode."
+            ),
+            Tool::PaintBrush => tr_noop!(
+                "Drag to draw a line in the stroke colour whose width follows the pen's pressure and the brush's tapers. Shape it afterwards with the Width tool. [ and ] change the size; the options set the brush and its pressure curve."
+            ),
+            Tool::Eraser => tr_noop!(
+                "Drag to erase lines and fills drawn with Object Drawing off (drawing objects and symbols are kept). [ and ] change the size; the options set the shape and erase mode, and the Faucet deletes a whole fill or line with a click. Double-click the tool to erase everything on the stage."
+            ),
+            Tool::Width => tr_noop!(
+                "Hover a stroke to see its width points. Drag a point's handle to widen or narrow the stroke there (Alt: one side only), drag its dot to slide it along, or drag anywhere on the stroke to add a point. Click a point and press Delete to remove it."
+            ),
+            Tool::Bone => tr_noop!(
+                "Drag from one symbol instance to another to join them with a bone (they move to an armature layer), or drag inside a shape to draw a bone in it (the shape bends with its bones); start on a bone's end to continue the chain. Instances and shapes mix: from a shape's bone end, release over an instance to carry it; from an instance, release over a shape, then draw bones inside it from that bone's end. Click a bone to select it. Pose the armature by dragging bones or instances with the Selection tool."
+            ),
+            Tool::Bind => tr_noop!(
+                "Shows the points of shapes with bones: a square follows one bone, a triangle several. Click a bone to see the points it moves (filled). Click a point, or drag a box around points, to make them follow only that bone; Shift shares the bone with the ones they follow, Ctrl takes them from it. Turn on Paint Weights in Properties to brush the bone's influence on, off or smooth, shown as a heat map."
+            ),
+            Tool::Warp => tr_noop!(
+                "Click a shape or a bitmap to pin it (the first pin covers it with a warp mesh). Drag a pin to bend the artwork around the other pins; with one pin it moves. Click a pin and press Delete to remove it. A pin moved at another frame keys it, and pins tween."
+            ),
+            Tool::GradientTransform => tr_noop!(
+                "Click a shape with a gradient or bitmap fill to show its handles. Drag the centre to move the fill, the square to change its width, the circle to change its size, the knob to rotate it (Shift: 15° steps) and, on a radial gradient, the triangle to move its focal point. A bitmap fill also has a square for its height and diamonds to skew it. Each drag is one undo step."
+            ),
             Tool::Rect => tr_noop!("Drag to draw a rectangle. Shift draws a square, Alt draws from the centre."),
             Tool::Oval => tr_noop!("Drag to draw an oval. Shift draws a circle, Alt draws from the centre."),
-            Tool::RectPrimitive => tr_noop!("Drag to draw a rectangle whose corner radii stay editable in Properties after it is drawn. Shift draws a square, Alt draws from the centre."),
-            Tool::OvalPrimitive => tr_noop!("Drag to draw an oval whose start angle, end angle and inner radius stay editable in Properties after it is drawn. Shift draws a circle, Alt draws from the centre."),
-            Tool::Transform => tr_noop!("Drag a handle to scale (Shift keeps proportions, Alt scales from the centre), a line between handles to skew (Alt skews about the centre), just outside a corner to rotate (Shift snaps 15°, Alt rotates about the opposite corner), inside to move."),
+            Tool::RectPrimitive => tr_noop!(
+                "Drag to draw a rectangle whose corner radii stay editable in Properties after it is drawn. Shift draws a square, Alt draws from the centre."
+            ),
+            Tool::OvalPrimitive => tr_noop!(
+                "Drag to draw an oval whose start angle, end angle and inner radius stay editable in Properties after it is drawn. Shift draws a circle, Alt draws from the centre."
+            ),
+            Tool::Transform => tr_noop!(
+                "Drag a handle to scale (Shift keeps proportions, Alt scales from the centre), a line between handles to skew (Alt skews about the centre), just outside a corner to rotate (Shift snaps 15°, Alt rotates about the opposite corner), inside to move."
+            ),
             Tool::Star => tr_noop!("Drag from the centre to draw a star or a polygon (Shape in the options)."),
             Tool::Line => tr_noop!("Drag to draw a line. Shift snaps to 45°."),
-            Tool::PaintBucket => tr_noop!("Click inside an outline to fill it (on the layer's lines), or on a fill to recolour it. The gap size closes small openings."),
+            Tool::PaintBucket => tr_noop!(
+                "Click inside an outline to fill it (on the layer's lines), or on a fill to recolour it. The gap size closes small openings."
+            ),
             Tool::InkBottle => tr_noop!("Click a shape to give it the current stroke colour and width."),
-            Tool::Eyedropper => tr_noop!("Click a fill to pick its colour, gradient or bitmap (then pour it with the Paint Bucket), or a line to pick its colour, width and profile (then apply it with the Ink Bottle). With shapes selected, the picked style goes onto them. Shift-click picks into the other swatch only."),
-            Tool::Camera => tr_noop!("Drag on the stage to pan the camera, drag the round handle to turn it, and use the wheel to zoom (each drag is one undo step). Picking the tool adds a camera if the scene has none."),
+            Tool::Eyedropper => tr_noop!(
+                "Click a fill to pick its colour, gradient or bitmap (then pour it with the Paint Bucket), or a line to pick its colour, width and profile (then apply it with the Ink Bottle). With shapes selected, the picked style goes onto them. Shift-click picks into the other swatch only."
+            ),
+            Tool::Camera => tr_noop!(
+                "Drag on the stage to pan the camera, drag the round handle to turn it, and use the wheel to zoom (each drag is one undo step). Picking the tool adds a camera if the scene has none."
+            ),
             Tool::Hand => tr_noop!("Drag to pan the stage. Space works with any tool."),
             Tool::Zoom => tr_noop!("Click to zoom in, Alt-click to zoom out. Ctrl+wheel zooms anywhere."),
         }
@@ -248,40 +312,85 @@ pub struct ZoomDraft {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Drag {
     None,
-    Move { last: egui::Pos2 },
+    Move {
+        last: egui::Pos2,
+    },
     /// Selection tool on the camera preview (ADR 0082): moving the selection with the pointer,
     /// which was at picture point `last`; each move maps back through the camera and the
     /// active layer's depth.
-    CameraMove { last: anicraft_engine::geom::Vec2 },
+    CameraMove {
+        last: anicraft_engine::geom::Vec2,
+    },
     /// Selection tool: moving the selection, snapping as it goes (ADR 0041): from stage point
     /// `start`, `applied` moved so far.
-    SnapMove { start: egui::Pos2, applied: egui::Vec2 },
+    SnapMove {
+        start: egui::Pos2,
+        applied: egui::Vec2,
+    },
     /// Selection tool: bending segment `cmd` of raw shape `id` at `t` (ADR 0041); the pointer
     /// was at `last` last frame.
-    Bend { id: anicraft_engine::doc::ElementId, cmd: usize, t: f32, last: egui::Pos2 },
+    Bend {
+        id: anicraft_engine::doc::ElementId,
+        cmd: usize,
+        t: f32,
+        last: egui::Pos2,
+    },
     /// Selection tool: moving a shared corner or end (ADR 0041), now at `at`; `off` is from the
     /// pointer to the point. The points that move are `App::raw_points`.
-    RawPoint { at: egui::Pos2, off: egui::Vec2 },
-    Marquee { start: egui::Pos2, cur: egui::Pos2 },
+    RawPoint {
+        at: egui::Pos2,
+        off: egui::Vec2,
+    },
+    Marquee {
+        start: egui::Pos2,
+        cur: egui::Pos2,
+    },
     /// Lasso tool (issue #515): freehand loop selection; stage-space points are in `App::lasso`.
     Lasso,
     /// Edit Multiple Frames (ADR 0047): moving the selection on every keyframe it is on, the
     /// pointer at `last` last frame; or a marquee over them.
-    MultiMove { last: egui::Pos2 },
-    MultiMarquee { start: egui::Pos2, cur: egui::Pos2 },
+    MultiMove {
+        last: egui::Pos2,
+    },
+    MultiMarquee {
+        start: egui::Pos2,
+        cur: egui::Pos2,
+    },
     /// Free Transform on Edit Multiple Frames' selection (ADR 0051): as `Transform`, on every
     /// keyframe the selection is on, about one shared pivot.
-    MultiTransform { kind: XfKind, start: egui::Pos2, bounds: [f32; 4], applied: anicraft_engine::geom::Affine },
-    Shape { start: egui::Pos2, cur: egui::Pos2 },
+    MultiTransform {
+        kind: XfKind,
+        start: egui::Pos2,
+        bounds: [f32; 4],
+        applied: anicraft_engine::geom::Affine,
+    },
+    Shape {
+        start: egui::Pos2,
+        cur: egui::Pos2,
+    },
     /// Subselection: dragging the selected points (stage position of the last frame).
-    Points { last: egui::Pos2 },
+    Points {
+        last: egui::Pos2,
+    },
     /// Subselection: dragging handle `slot` of segment `cmd` of raw shape `id` (ADR 0042); the
     /// pointer was at `last` last frame.
-    RawHandle { id: anicraft_engine::doc::ElementId, cmd: usize, slot: u8, last: egui::Pos2 },
+    RawHandle {
+        id: anicraft_engine::doc::ElementId,
+        cmd: usize,
+        slot: u8,
+        last: egui::Pos2,
+    },
     /// Subselection: Alt-dragging from an anchor to pull out mirrored curve handles.
-    PullHandle { target: crate::pathtools::PullTarget, anchor: anicraft_engine::geom::Vec2, moved: bool },
+    PullHandle {
+        target: crate::pathtools::PullTarget,
+        anchor: anicraft_engine::geom::Vec2,
+        moved: bool,
+    },
     /// Subselection: marquee over the selected shapes' anchors.
-    PointMarquee { start: egui::Pos2, cur: egui::Pos2 },
+    PointMarquee {
+        start: egui::Pos2,
+        cur: egui::Pos2,
+    },
     /// Pencil stroke; the samples are in `App::pencil`.
     Pencil,
     /// Brush stroke; the samples are in `App::brush_samples`.
@@ -291,50 +400,113 @@ pub enum Drag {
     /// Width tool: resizing (or sliding) width point `index` of shape `id`, found on subpath
     /// `sub`; `start` is its left and right width when the drag began.
     /// `index` is the grabbed width point (None: one the drag adds at `t`).
-    Width { id: anicraft_engine::doc::ElementId, sub: usize, index: Option<usize>, t: f32, grip: crate::widthtool::Grip, start: (f32, f32) },
+    Width {
+        id: anicraft_engine::doc::ElementId,
+        sub: usize,
+        index: Option<usize>,
+        t: f32,
+        grip: crate::widthtool::Grip,
+        start: (f32, f32),
+    },
     /// Gradient Transform tool (ADR 0074): dragging `grip` of shape `id`'s fill, whose frame was
     /// `frame` when the drag began at stage point `press`.
-    Gradient { id: anicraft_engine::doc::ElementId, grip: crate::gradient_tool::Grip, frame: anicraft_engine::geom::Affine, press: egui::Pos2 },
+    Gradient {
+        id: anicraft_engine::doc::ElementId,
+        grip: crate::gradient_tool::Grip,
+        frame: anicraft_engine::geom::Affine,
+        press: egui::Pos2,
+    },
     /// Envelope (ADR 0080): dragging boundary handle `index` of the mesh `mesh` (as it was when
     /// the drag began at stage point `press`).
-    Envelope { index: usize, mesh: anicraft_engine::geom::envelope::Mesh, press: anicraft_engine::geom::Vec2 },
+    Envelope {
+        index: usize,
+        mesh: anicraft_engine::geom::envelope::Mesh,
+        press: anicraft_engine::geom::Vec2,
+    },
     /// Distort (ADR 0142): dragging handle `index` (0 to 3 a corner, 4 to 7 a side) of the frame
     /// `frame` (as it was when the drag began at stage point `press`).
-    Distort { index: usize, frame: crate::shape_distort::Frame, press: anicraft_engine::geom::Vec2 },
+    Distort {
+        index: usize,
+        frame: crate::shape_distort::Frame,
+        press: anicraft_engine::geom::Vec2,
+    },
     /// Free transform: `applied` is the transform already sent to the engine this gesture.
-    Transform { kind: XfKind, start: egui::Pos2, bounds: [f32; 4], applied: anicraft_engine::geom::Affine },
+    Transform {
+        kind: XfKind,
+        start: egui::Pos2,
+        bounds: [f32; 4],
+        applied: anicraft_engine::geom::Affine,
+    },
     /// Dragging shape hint `index` on the side the frame shows (ADR 0023).
-    Hint { index: usize, side: anicraft_engine::doc::HintSide },
+    Hint {
+        index: usize,
+        side: anicraft_engine::doc::HintSide,
+    },
     /// Editing the motion path (ADR 0030) from stage point `start`; the path as it was when the
     /// drag began is `App::motion_drag`.
-    MotionPath { grab: crate::motion_path::Grab, start: egui::Pos2 },
+    MotionPath {
+        grab: crate::motion_path::Grab,
+        start: egui::Pos2,
+    },
     /// Moving the whole motion path (ADR 0038), from stage point `last` last frame.
-    MotionMove { last: egui::Pos2 },
+    MotionMove {
+        last: egui::Pos2,
+    },
     /// Camera tool (ADR 0027): panning from screen point `last`, turning from pointer angle
     /// `last` (radians about the camera centre), or zooming with the wheel until `until`
     /// (seconds; the turns of one burst are one undo step).
-    CameraPan { last: egui::Pos2 },
-    CameraRotate { last: f32 },
-    CameraWheel { until: f64 },
+    CameraPan {
+        last: egui::Pos2,
+    },
+    CameraRotate {
+        last: f32,
+    },
+    CameraWheel {
+        until: f64,
+    },
     /// Bone tool (ADR 0043): drawing a bone from instance `from` (or inside shape `from`, or on
     /// from a shape bone's joint node, ADR 0071), joint `head` to `cur` (stage). `parent`: the
     /// bone whose end the drag began on (ADR 0098).
-    Bone { from: anicraft_engine::doc::ElementId, parent: Option<anicraft_engine::doc::BoneId>, head: egui::Pos2, cur: egui::Pos2 },
+    Bone {
+        from: anicraft_engine::doc::ElementId,
+        parent: Option<anicraft_engine::doc::BoneId>,
+        head: egui::Pos2,
+        cur: egui::Pos2,
+    },
     /// Bind tool (ADR 0071): a box from `start` to `cur` (stage) binding the points inside it.
-    BindMarquee { start: egui::Pos2, cur: egui::Pos2 },
+    BindMarquee {
+        start: egui::Pos2,
+        cur: egui::Pos2,
+    },
     /// Bind tool, Paint Weights (ADR 0090): a brush stroke whose last dab was at `last` (stage).
-    BindPaint { last: egui::Pos2 },
+    BindPaint {
+        last: egui::Pos2,
+    },
     /// Posing by inverse kinematics: point `local` of the bone's instance follows the pointer.
-    BonePose { bone: anicraft_engine::doc::BoneId, local: egui::Pos2 },
+    BonePose {
+        bone: anicraft_engine::doc::BoneId,
+        local: egui::Pos2,
+    },
     /// Moving a whole armature by its root, from stage point `last` last frame.
-    ArmatureMove { layer: anicraft_engine::doc::LayerId, last: egui::Pos2 },
+    ArmatureMove {
+        layer: anicraft_engine::doc::LayerId,
+        last: egui::Pos2,
+    },
     /// Asset Warp (ADR 0079): pin `pin` of `element` follows the pointer.
-    WarpPin { element: anicraft_engine::doc::ElementId, pin: anicraft_engine::doc::warp::PinId },
+    WarpPin {
+        element: anicraft_engine::doc::ElementId,
+        pin: anicraft_engine::doc::warp::PinId,
+    },
     /// Moving one of the open symbol's 9-slice guides (ADR 0055).
-    SliceGuide { guide: crate::scale_grid::Guide },
+    SliceGuide {
+        guide: crate::scale_grid::Guide,
+    },
     /// Selection tool: moving the scene's guide `index` (ADR 0076); `off`: the pointer is over a
     /// ruler or off the stage, where letting go deletes it.
-    Guide { index: usize, off: bool },
+    Guide {
+        index: usize,
+        off: bool,
+    },
     Pan,
 }
 
@@ -345,11 +517,17 @@ pub enum XfKind {
     /// Dragging the transformation point itself (ADR 0111): nothing is transformed.
     Pivot,
     /// Handle position: -1/0/1 on each axis (corner, edge or centre).
-    Scale { hx: i8, hy: i8 },
+    Scale {
+        hx: i8,
+        hy: i8,
+    },
     Rotate,
     /// Dragging the line between two handles shears along that edge (the sign is which edge:
     /// `hx` is -1/1 on the left/right edge, `hy` is -1/1 on the top/bottom, the other is 0).
-    Skew { hx: i8, hy: i8 },
+    Skew {
+        hx: i8,
+        hy: i8,
+    },
 }
 
 /// A small text prompt standing in for native file dialogs (M0).
@@ -688,6 +866,8 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) main_window_launch_geometry: Option<([f32; 2], [f32; 2])>,
     pub(crate) main_window_snap: Option<crate::window_state::Snapshot>,
+    /// Previous frame's `Context::zoom_factor()` so viewport rects measured at the old ppp are converted correctly (#862).
+    pub(crate) main_window_last_zoom: f32,
     pub show_prefs: bool,
     /// This copy as an AppImage, and its applications menu entry (ADR 0094); `None` elsewhere.
     pub desktop: Option<crate::desktop_ui::Desktop>,
@@ -822,7 +1002,8 @@ pub const VIEW_SHORTCUTS: &[(&str, &str)] = &[
 ];
 
 /// View actions without a default key: they can be given one in the shortcut editor.
-pub const VIEW_UNBOUND: &[&str] = &["view.panel.align", "view.panel.layer_depth", "view.panel.motion_editor", "view.panel.array", "view.panel.frame_picker"];
+pub const VIEW_UNBOUND: &[&str] =
+    &["view.panel.align", "view.panel.layer_depth", "view.panel.motion_editor", "view.panel.array", "view.panel.frame_picker"];
 
 impl App {
     /// Show the last update's result once the native window begins drawing.
@@ -1035,6 +1216,7 @@ impl App {
             main_window_launch_geometry,
             prefs,
             main_window_snap: None,
+            main_window_last_zoom: 1.0,
             show_prefs: false,
             desktop: None,
             prefs_to_about: false,
@@ -1110,7 +1292,9 @@ impl App {
         self.camera_preview = !self.camera_preview;
         if self.camera_preview {
             if self.s.timeline().camera_layer().is_none() {
-                self.status_ok(tr!("Preview through camera is on; add a camera (the camera button on the timeline, or the Camera tool) to look through it."));
+                self.status_ok(tr!(
+                    "Preview through camera is on; add a camera (the camera button on the timeline, or the Camera tool) to look through it."
+                ));
             } else if self.s.timeline().camera_layer().is_some_and(|l| !l.visible) {
                 self.status_ok(tr!("Preview through camera is on, but the camera layer is hidden. Show the layer to look through it."));
             }
@@ -1160,7 +1344,9 @@ impl App {
     }
 
     pub fn run(&mut self, id: &str, params: Value) -> Option<Value> {
-        if self.s.array_preview_active() && let Some(redo) = crate::array_panel::history_action(id) {
+        if self.s.array_preview_active()
+            && let Some(redo) = crate::array_panel::history_action(id)
+        {
             return crate::array_panel::history_command(self, redo);
         }
         if crate::array_panel::blocked(self) {
@@ -1194,7 +1380,11 @@ impl App {
                 if id == "modify.optimize"
                     && let (Some(before), Some(after)) = (v["before"].as_u64(), v["after"].as_u64())
                 {
-                    self.status_ok(if after < before { tr!("Optimize Curves: {before} curves became {after}", before = before, after = after) } else { tr!("Optimize Curves: nothing to remove at this strength ({before} curves)", before = before) });
+                    self.status_ok(if after < before {
+                        tr!("Optimize Curves: {before} curves became {after}", before = before, after = after)
+                    } else {
+                        tr!("Optimize Curves: nothing to remove at this strength ({before} curves)", before = before)
+                    });
                 }
                 if id == "view.hide_edges" {
                     self.status_ok(if self.s.aids.hide_edges { tr!("Selection edges hidden") } else { tr!("Selection edges shown") });
@@ -1223,7 +1413,8 @@ impl App {
     /// (through `request`, so opening over unsaved work asks first).
     fn open_picked(&mut self, p: platform::Picked) {
         // Only the name: the browser never says which folder it came from.
-        let name: String = std::path::Path::new(&p.name).file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().chars().take(128).collect());
+        let name: String =
+            std::path::Path::new(&p.name).file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().chars().take(128).collect());
         let path = std::path::PathBuf::from(&name);
         match p.data.and_then(|data| anicraft_engine::vfs::put(&path, data).map_err(|e| e.to_string())) {
             Ok(()) => self.request(p.cmd, json!({"path": name})),
@@ -1289,7 +1480,12 @@ impl App {
                     self.theme_missing_said = Some(id.to_string());
                     let shown = crate::i18n::t(theme::Palette::ALL.iter().find(|(p, _, _)| *p == palette).map_or("", |(_, name, _)| name));
                     match other {
-                        Some(Err(why)) => self.status_err(tr!("The theme “{name}” is not used: {why} Showing {palette}.", name = id, why = why.message(), palette = shown)),
+                        Some(Err(why)) => self.status_err(tr!(
+                            "The theme “{name}” is not used: {why} Showing {palette}.",
+                            name = id,
+                            why = why.message(),
+                            palette = shown
+                        )),
                         _ => self.status_err(tr!("The theme “{name}” is not in the themes folder. Showing {palette}.", name = id, palette = shown)),
                     }
                 }
@@ -1319,7 +1515,12 @@ impl App {
         }
         let (good, refused) = self.themes.counts();
         if refused > 0 {
-            self.status_err(trn!("{n} theme read; {refused} refused (see Preferences › Theme)", "{n} themes read; {refused} refused (see Preferences › Theme)", good, refused = refused));
+            self.status_err(trn!(
+                "{n} theme read; {refused} refused (see Preferences › Theme)",
+                "{n} themes read; {refused} refused (see Preferences › Theme)",
+                good,
+                refused = refused
+            ));
         } else {
             self.status_ok(trn!("{n} theme read from the themes folder", "{n} themes read from the themes folder", good));
         }
@@ -1352,7 +1553,8 @@ impl App {
         };
         let text = crate::theme_file::export(&tr!("Copy of {name}", name = current), base, &T);
         let written = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| {
-            let path = crate::theme_file::free_path(&dir, "my-theme").ok_or_else(|| tr!("the themes folder is full of exported themes").to_string())?;
+            let path =
+                crate::theme_file::free_path(&dir, "my-theme").ok_or_else(|| tr!("the themes folder is full of exported themes").to_string())?;
             std::fs::write(&path, text).map(|()| path).map_err(|e| e.to_string())
         });
         match written {
@@ -1384,7 +1586,11 @@ impl App {
             self.themes_dir = file.parent().map(|d| if d.as_os_str().is_empty() { PathBuf::from(".") } else { d.to_path_buf() });
             self.themes = self.themes_dir.as_deref().map(crate::theme_file::Library::scan).unwrap_or_default();
             p.theme_file = file.file_stem().map(|s| s.to_string_lossy().into_owned());
-            p.theme = self.themes.get(p.theme_file.as_deref().unwrap_or("")).and_then(|e| e.theme.as_ref().ok()).map_or(theme::Palette::Graphite, |t| t.base);
+            p.theme = self
+                .themes
+                .get(p.theme_file.as_deref().unwrap_or(""))
+                .and_then(|e| e.theme.as_ref().ok())
+                .map_or(theme::Palette::Graphite, |t| t.base);
             p.theme_follows_system = Some(false);
         }
         if let Some(s) = scale {
@@ -1446,7 +1652,13 @@ impl App {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn browser_keys(&self) -> Vec<(Modifiers, Key)> {
         let mut keys: Vec<(Modifiers, Key)> = self.shortcuts.iter().map(|(m, k, _)| (*m, *k)).collect();
-        keys.extend([(Modifiers::NONE, Key::F1), (Modifiers::COMMAND, Key::K), (Modifiers::COMMAND | Modifiers::SHIFT, Key::P), (Modifiers::COMMAND, Key::U), (Modifiers::COMMAND, Key::Comma)]);
+        keys.extend([
+            (Modifiers::NONE, Key::F1),
+            (Modifiers::COMMAND, Key::K),
+            (Modifiers::COMMAND | Modifiers::SHIFT, Key::P),
+            (Modifiers::COMMAND, Key::U),
+            (Modifiers::COMMAND, Key::Comma),
+        ]);
         if platform::menu_bar_keys() {
             keys.push((Modifiers::NONE, Key::F10));
             keys.extend(crate::menus::top_access_keys().into_iter().map(|k| (Modifiers::ALT, k)));
@@ -1599,7 +1811,20 @@ impl App {
     fn open_reference_video(&mut self) {
         let clip = std::env::temp_dir().join("anicraft-reference-shot.mkv");
         let made = std::process::Command::new(anicraft_engine::video::program(None))
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=duration=2:size=640x360:rate=24", "-c:v", "mpeg4", "-q:v", "3"])
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=duration=2:size=640x360:rate=24",
+                "-c:v",
+                "mpeg4",
+                "-q:v",
+                "3",
+            ])
             .arg(&clip)
             .stdin(std::process::Stdio::null())
             .output()
@@ -1678,7 +1903,8 @@ impl App {
                 let t = i as f32 / rate as f32;
                 // Each syllable swells and falls away.
                 let swell = (std::f32::consts::PI * i as f32 / n as f32).sin().powf(0.6);
-                let voice = if f1 > 0.0 { 0.6 * (t * f1 * std::f32::consts::TAU).sin() + 0.6 * share * (t * f2 * std::f32::consts::TAU).sin() } else { 0.0 };
+                let voice =
+                    if f1 > 0.0 { 0.6 * (t * f1 * std::f32::consts::TAU).sin() + 0.6 * share * (t * f2 * std::f32::consts::TAU).sin() } else { 0.0 };
                 speech.push(swell * voice);
             }
         }
@@ -1744,7 +1970,11 @@ impl App {
                 } else if let Some(folder) = crate::macros_ui::folder(self) {
                     let f = folder.display().to_string();
                     // i18n-exempt: sample names a user would type
-                    for (name, steps) in [("Turn, Fade and Nudge", json!([n.saturating_sub(3), n.saturating_sub(2), n.saturating_sub(1)])), ("Quarter Turn", json!([n.saturating_sub(3)])), ("Fade to 60 %", json!([n.saturating_sub(2)]))] {
+                    for (name, steps) in [
+                        ("Turn, Fade and Nudge", json!([n.saturating_sub(3), n.saturating_sub(2), n.saturating_sub(1)])),
+                        ("Quarter Turn", json!([n.saturating_sub(3)])),
+                        ("Fade to 60 %", json!([n.saturating_sub(2)])),
+                    ] {
                         let _ = self.s.execute("macro.save", &json!({"folder": f, "name": name, "history": steps, "confirm": true}));
                     }
                     crate::macros_ui::clear_picks(self);
@@ -1898,7 +2128,10 @@ impl App {
                 // #204: a raw rectangle with a wide outline, selected and zoomed in far past the
                 // window: the selection pattern covers all of it, down to the bottom.
                 self.run("layer.new", json!({}));
-                self.run("draw.rect", json!({"x": 60, "y": 40, "w": 840, "h": 460, "fill": "#e8594f", "stroke": "#7a1f1a", "stroke_width": 24, "object": false}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 60, "y": 40, "w": 840, "h": 460, "fill": "#e8594f", "stroke": "#7a1f1a", "stroke_width": 24, "object": false}),
+                );
                 self.run("edit.select_all", json!({}));
                 self.tool = Tool::Select;
                 self.view.fit = false;
@@ -1971,7 +2204,10 @@ impl App {
                 let folder = self.run("library.new_folder", json!({"name": "Characters"})).and_then(|v| v["folder"].as_u64());
                 self.run("library.new_folder", json!({"name": "Props"}));
                 self.run("draw.rect", json!({"x": 820, "y": 120, "w": 140, "h": 90, "fill": "#e0a030", "object": true}));
-                self.convert_last = crate::convert_symbol::Last { folder: folder.map(anicraft_engine::doc::FolderId), kind: anicraft_engine::doc::SymbolKind::MovieClip };
+                self.convert_last = crate::convert_symbol::Last {
+                    folder: folder.map(anicraft_engine::doc::FolderId),
+                    kind: anicraft_engine::doc::SymbolKind::MovieClip,
+                };
                 crate::convert_symbol::open(self);
             }
             Some("mixed") => {
@@ -1994,7 +2230,12 @@ impl App {
                 if let Some(ball) = self.s.doc.library.first().map(|s| s.id.0) {
                     self.run("edit.deselect", json!({}));
                     let id = |v: Option<Value>| v.and_then(|v| v["element"].as_u64()).unwrap_or(0);
-                    let styles = [json!({"brightness": 45}), json!({"tint": "#2a9d8f", "tint_amount": 70}), json!({"alpha": 40}), json!({"style": "advanced", "red_multiplier": -100, "red_offset": 255, "green_multiplier": 60, "blue_offset": -40})];
+                    let styles = [
+                        json!({"brightness": 45}),
+                        json!({"tint": "#2a9d8f", "tint_amount": 70}),
+                        json!({"alpha": 40}),
+                        json!({"style": "advanced", "red_multiplier": -100, "red_offset": 255, "green_multiplier": 60, "blue_offset": -40}),
+                    ];
                     for (i, fx) in styles.into_iter().enumerate() {
                         let e = id(self.run("library.place", json!({"symbol": ball, "x": 640 + 130 * i, "y": 470})));
                         self.run("element.select", json!({"ids": [e]}));
@@ -2014,7 +2255,10 @@ impl App {
                     if std::fs::write(&path, png).is_err() {
                         continue;
                     }
-                    if let Some(b) = self.run("file.import_to_library", json!({"path": path.display().to_string(), "name": name})).and_then(|v| v["bitmap"].as_u64()) {
+                    if let Some(b) = self
+                        .run("file.import_to_library", json!({"path": path.display().to_string(), "name": name}))
+                        .and_then(|v| v["bitmap"].as_u64())
+                    {
                         let at = 700 + 160 * ids.len();
                         if let Some(e) = self.run("library.place", json!({"bitmap": b, "x": at, "y": 200})).and_then(|v| v["element"].as_u64()) {
                             ids.push(e);
@@ -2052,7 +2296,11 @@ impl App {
                     }
                 }
                 let path = dir.join("hills.png");
-                let bitmap = anicraft_engine::render::encode_png(w, h, &rgba).ok().filter(|png| std::fs::write(&path, png).is_ok()).and_then(|_| self.run("file.import_to_library", json!({"path": path.display().to_string(), "name": "hills.png"}))).and_then(|v| v["bitmap"].as_u64());
+                let bitmap = anicraft_engine::render::encode_png(w, h, &rgba)
+                    .ok()
+                    .filter(|png| std::fs::write(&path, png).is_ok())
+                    .and_then(|_| self.run("file.import_to_library", json!({"path": path.display().to_string(), "name": "hills.png"})))
+                    .and_then(|v| v["bitmap"].as_u64());
                 if let Some(b) = bitmap {
                     self.tool = Tool::Select;
                     self.run("library.place", json!({"bitmap": b, "x": 420, "y": 300}));
@@ -2079,10 +2327,20 @@ impl App {
                     }
                 }
                 let path = dir.join("checker.png");
-                let bitmap = anicraft_engine::render::encode_png(w, h, &rgba).ok().filter(|png| std::fs::write(&path, png).is_ok()).and_then(|_| self.run("file.import_to_library", json!({"path": path.display().to_string(), "name": "checker.png"}))).and_then(|v| v["bitmap"].as_u64());
+                let bitmap = anicraft_engine::render::encode_png(w, h, &rgba)
+                    .ok()
+                    .filter(|png| std::fs::write(&path, png).is_ok())
+                    .and_then(|_| self.run("file.import_to_library", json!({"path": path.display().to_string(), "name": "checker.png"})))
+                    .and_then(|v| v["bitmap"].as_u64());
                 let id = |v: Option<Value>, k: &str| v.and_then(|v| v[k].as_u64()).unwrap_or(0);
                 let img = bitmap.map_or(0, |b| id(self.run("library.place", json!({"bitmap": b, "x": 380, "y": 330})), "element"));
-                let banner = id(self.run("draw.rect", json!({"x": 700, "y": 270, "w": 320, "h": 120, "fill": "#e8833a", "stroke": "#4a2c14", "stroke_width": 3, "object": true})), "element");
+                let banner = id(
+                    self.run(
+                        "draw.rect",
+                        json!({"x": 700, "y": 270, "w": 320, "h": 120, "fill": "#e8833a", "stroke": "#4a2c14", "stroke_width": 3, "object": true}),
+                    ),
+                    "element",
+                );
                 self.run("timeline.insert_frame", json!({"frame": 23}));
                 self.run("timeline.goto", json!({"frame": 0}));
                 let mut pins = Vec::new();
@@ -2141,7 +2399,8 @@ impl App {
             Some("layerpropsmany") => {
                 // Layer Properties for several layers (P-027): the top three selected, one of
                 // them faded, so its row says "mixed".
-                let ids: Vec<u64> = self.s.timeline().layers.iter().filter(|l| l.kind == anicraft_engine::doc::LayerKind::Normal).take(3).map(|l| l.id.0).collect();
+                let ids: Vec<u64> =
+                    self.s.timeline().layers.iter().filter(|l| l.kind == anicraft_engine::doc::LayerKind::Normal).take(3).map(|l| l.id.0).collect();
                 if let Some(first) = ids.first() {
                     self.run("layer.set_opacity", json!({"layer": first, "opacity": 60}));
                     self.run("layer.select", json!({"layer": first}));
@@ -2195,7 +2454,14 @@ impl App {
                 // (ADR 0061): onion skin on, the top layer outlined in orange and 200 % tall,
                 // the next one left out of onion skin.
                 self.onion.ghosts = true;
-                let ids: Vec<u64> = self.s.timeline().layers.iter().filter(|l| !matches!(l.kind, anicraft_engine::doc::LayerKind::Folder | anicraft_engine::doc::LayerKind::Camera)).map(|l| l.id.0).collect();
+                let ids: Vec<u64> = self
+                    .s
+                    .timeline()
+                    .layers
+                    .iter()
+                    .filter(|l| !matches!(l.kind, anicraft_engine::doc::LayerKind::Folder | anicraft_engine::doc::LayerKind::Camera))
+                    .map(|l| l.id.0)
+                    .collect();
                 if let Some(&top) = ids.first() {
                     self.run("layer.set_properties", json!({"layer": top, "outline": true, "color": "#ff8a65", "height": 200}));
                 }
@@ -2207,7 +2473,14 @@ impl App {
             Some("onionsymbol") => {
                 // Onion skin inside a symbol open in place (ADR 0051): the sample's spinning star,
                 // its own frames before and after its playhead around it.
-                let star = self.s.timeline().layers.iter().flat_map(|l| l.keyframes.iter().flat_map(|k| k.elements.iter())).find(|e| e.name == "star").map(|e| e.id.0);
+                let star = self
+                    .s
+                    .timeline()
+                    .layers
+                    .iter()
+                    .flat_map(|l| l.keyframes.iter().flat_map(|k| k.elements.iter()))
+                    .find(|e| e.name == "star")
+                    .map(|e| e.id.0);
                 if let Some(id) = star {
                     self.run("element.select", json!({"ids": [id]}));
                     self.run("symbol.edit", json!({}));
@@ -2224,7 +2497,16 @@ impl App {
             }
             Some("plugins") => {
                 // The first generator's dialog, previewing (run with ANICRAFT_PLUGINS set).
-                let first = self.s.plugins.list().find(|p| crate::plugins_ui::is_command(p) && !p.manifest().params.is_empty() && p.manifest().selection == anicraft_engine::plugins::SelectionNeed::Optional).map(|p| p.id().to_string());
+                let first = self
+                    .s
+                    .plugins
+                    .list()
+                    .find(|p| {
+                        crate::plugins_ui::is_command(p)
+                            && !p.manifest().params.is_empty()
+                            && p.manifest().selection == anicraft_engine::plugins::SelectionNeed::Optional
+                    })
+                    .map(|p| p.id().to_string());
                 match first {
                     Some(id) => crate::plugins_ui::open(self, &id),
                     None => self.show_plugins = true,
@@ -2302,7 +2584,8 @@ impl App {
                     let dir = std::env::temp_dir().join("anicraft-demo");
                     let wav = dir.join("click.wav");
                     let _ = std::fs::create_dir_all(&dir);
-                    if std::fs::write(&wav, anicraft_engine::doc::audio::wav::encode(44_100, 1, &tone, anicraft_engine::doc::audio::wav::Bits::Int16)).is_ok()
+                    if std::fs::write(&wav, anicraft_engine::doc::audio::wav::encode(44_100, 1, &tone, anicraft_engine::doc::audio::wav::Bits::Int16))
+                        .is_ok()
                         && let Some(v) = self.run("file.import_to_library", json!({"path": wav.display().to_string()}))
                     {
                         self.run("sound.place", json!({"sound": v["sound"], "frame": 1}));
@@ -2347,16 +2630,30 @@ impl App {
                     self.run("draw.rect", json!({"x": 120 + 80 * i, "y": 40, "w": 80, "h": 320, "fill": c, "stroke": null}));
                 }
                 let mask = self.run("layer.new", json!({"name": "Soft mask"})).and_then(|v| v["layer"].as_u64());
-                let stops = vec![anicraft_engine::doc::GradientStop { offset: 0.0, color: anicraft_engine::doc::Rgba::WHITE }, anicraft_engine::doc::GradientStop { offset: 1.0, color: anicraft_engine::doc::Rgba::WHITE.with_alpha(0.0) }];
-                let swatch = self.s.style.fill_paint.replace(anicraft_engine::doc::Paint::radial(anicraft_engine::geom::Vec2::new(320.0, 200.0), 190.0, stops));
+                let stops = vec![
+                    anicraft_engine::doc::GradientStop { offset: 0.0, color: anicraft_engine::doc::Rgba::WHITE },
+                    anicraft_engine::doc::GradientStop { offset: 1.0, color: anicraft_engine::doc::Rgba::WHITE.with_alpha(0.0) },
+                ];
+                let swatch = self.s.style.fill_paint.replace(anicraft_engine::doc::Paint::radial(
+                    anicraft_engine::geom::Vec2::new(320.0, 200.0),
+                    190.0,
+                    stops,
+                ));
                 self.run("draw.ellipse", json!({"x": 130, "y": 10, "w": 380, "h": 380, "stroke": null}));
                 self.s.style.fill_paint = swatch;
                 self.run("layer.toggle_mask", json!({}));
                 self.run("layer.set_mask", json!({"mask": "alpha"}));
                 self.run("layer.new", json!({"name": "Title"}));
                 // i18n-exempt: document content
-                let text = self.run("text.create", json!({"text": "Soft masks · text on a path", "x": 40, "y": 40, "size": 26, "color": "#f1faee", "align": "center"})).and_then(|v| v["element"].as_u64());
-                let oval = self.run("draw.ellipse", json!({"x": 70, "y": 25, "w": 500, "h": 350, "fill": null, "stroke": "#f1faee", "stroke_width": 1})).and_then(|v| v["element"].as_u64());
+                let text = self
+                    .run(
+                        "text.create",
+                        json!({"text": "Soft masks · text on a path", "x": 40, "y": 40, "size": 26, "color": "#f1faee", "align": "center"}),
+                    )
+                    .and_then(|v| v["element"].as_u64());
+                let oval = self
+                    .run("draw.ellipse", json!({"x": 70, "y": 25, "w": 500, "h": 350, "fill": null, "stroke": "#f1faee", "stroke_width": 1}))
+                    .and_then(|v| v["element"].as_u64());
                 if let (Some(t), Some(o)) = (text, oval) {
                     self.run("element.select", json!({"ids": [t]}));
                     self.run("text.attach_path", json!({"path": o, "offset": 1080}));
@@ -2379,7 +2676,12 @@ impl App {
                 self.run("layer.new", json!({"name": "Title"}));
                 // i18n-exempt: document content
                 let text = self.run("text.create", json!({"text": "Text follows its own path\nline by line, in parallel\nand the path edits in place", "x": 40, "y": 40, "size": 24, "color": "#1d3557", "align": "center", "runs": [{"chars": 25, "bold": true}, {"chars": 27, "color": "#e76f51"}, {"chars": 28, "italic": true}]})).and_then(|v| v["element"].as_u64());
-                let wave = self.run("draw.path", json!({"d": "M60 170 C200 40 300 40 330 150 C360 260 470 250 580 130", "fill": null, "stroke": "#1d3557", "stroke_width": 1})).and_then(|v| v["element"].as_u64());
+                let wave = self
+                    .run(
+                        "draw.path",
+                        json!({"d": "M60 170 C200 40 300 40 330 150 C360 260 470 250 580 130", "fill": null, "stroke": "#1d3557", "stroke_width": 1}),
+                    )
+                    .and_then(|v| v["element"].as_u64());
                 if let (Some(t), Some(w)) = (text, wave) {
                     self.run("element.select", json!({"ids": [t]}));
                     self.run("text.attach_path", json!({"path": w}));
@@ -2396,7 +2698,10 @@ impl App {
                 // Properties.
                 self.perform("file.new", json!({"width": 640, "height": 400}));
                 // i18n-exempt: document content
-                let made = self.run("text.create", json!({"text": "Energy E = mc2\nStyled runs in one block", "x": 60, "y": 90, "size": 44, "color": "#264653", "width": 520}));
+                let made = self.run(
+                    "text.create",
+                    json!({"text": "Energy E = mc2\nStyled runs in one block", "x": 60, "y": 90, "size": 44, "color": "#264653", "width": 520}),
+                );
                 if let Some(id) = made.and_then(|v| v["element"].as_u64()) {
                     self.run("text.style", json!({"start": 0, "end": 6, "bold": true, "color": "#e76f51"}));
                     self.run("text.style", json!({"start": 13, "end": 14, "shift": "superscript"}));
@@ -2409,7 +2714,8 @@ impl App {
                     });
                     if let Some((at, t)) = block {
                         self.tool = Tool::Text;
-                        let mut te = TextEditing::new(egui::pos2(at.x, at.y), Some(anicraft_engine::doc::ElementId(id)), Some(&t), &self.s.text_style);
+                        let mut te =
+                            TextEditing::new(egui::pos2(at.x, at.y), Some(anicraft_engine::doc::ElementId(id)), Some(&t), &self.s.text_style);
                         te.sel = (0, 6);
                         self.text_edit = Some(te);
                     }
@@ -2422,7 +2728,21 @@ impl App {
                 // pressed, the notes field focused with a word selected.
                 self.perform("file.new", json!({"width": 640, "height": 400}));
                 // i18n-exempt: document content
-                let fields = [("Score: 0", "dynamic", "score_txt", 40.0, 40.0, 30.0, 360.0, 44.0, "single"), ("", "input", "name_txt", 40.0, 130.0, 22.0, 360.0, 34.0, "single"), ("Notes wrap at the width of the field, and viewers can type more.", "input", "notes_txt", 40.0, 200.0, 18.0, 360.0, 110.0, "multiline")];
+                let fields = [
+                    ("Score: 0", "dynamic", "score_txt", 40.0, 40.0, 30.0, 360.0, 44.0, "single"),
+                    ("", "input", "name_txt", 40.0, 130.0, 22.0, 360.0, 34.0, "single"),
+                    (
+                        "Notes wrap at the width of the field, and viewers can type more.",
+                        "input",
+                        "notes_txt",
+                        40.0,
+                        200.0,
+                        18.0,
+                        360.0,
+                        110.0,
+                        "multiline",
+                    ),
+                ];
                 for (text, kind, name, x, y, size, w, h, lines) in fields {
                     self.run("text.create", json!({"text": text, "type": kind, "x": x, "y": y, "size": size, "color": "#264653"}));
                     self.run("instance.set_name", json!({"name": name}));
@@ -2487,7 +2807,10 @@ impl App {
                     self.run("draw.path", json!({"d": "M 80 620 C 200 480 300 720 420 580 C 500 490 600 520 660 640", "fill": null, "stroke": "#1b2a4a", "stroke_width": 18, "profile": "taper_end", "dash": [46, 16], "cap": "round"}));
                     self.run("modify.lines_to_fills", json!({}));
                 } else {
-                    crate::shape_dialogs::open(self, if which == "expandfill" { crate::shape_dialogs::Kind::Expand } else { crate::shape_dialogs::Kind::Soften });
+                    crate::shape_dialogs::open(
+                        self,
+                        if which == "expandfill" { crate::shape_dialogs::Kind::Expand } else { crate::shape_dialogs::Kind::Soften },
+                    );
                 }
             }
             Some("origins") => {
@@ -2498,7 +2821,9 @@ impl App {
                 self.run("draw.object_drawing", json!({"on": true}));
                 for (i, (x, y)) in [(260.0f32, 600.0f32), (560.0, 560.0), (860.0, 620.0)].into_iter().enumerate() {
                     self.run("draw.rect", json!({"x": x - 90.0, "y": y - 9.0, "w": 180, "h": 18, "radius": 9, "fill": "#1b2a4a", "stroke": null}));
-                    if let Some(id) = self.run("modify.convert_to_symbol", json!({"name": format!("Hand {}", i + 1)})).and_then(|v| v["instance"].as_u64()) {
+                    if let Some(id) =
+                        self.run("modify.convert_to_symbol", json!({"name": format!("Hand {}", i + 1)})).and_then(|v| v["instance"].as_u64())
+                    {
                         // i18n-exempt: a sample symbol name
                         self.run("symbol.edit", json!({"id": id}));
                         self.run("edit.select_all", json!({}));
@@ -2526,14 +2851,23 @@ impl App {
                 self.tool = Tool::Transform;
                 self.run("modify.transformation_point", json!({"x": 442, "y": 542}));
                 let (sin, cos) = (-35f32).to_radians().sin_cos();
-                let turn = anicraft_engine::geom::Affine::translate(442.0, 542.0).mul(&anicraft_engine::geom::Affine { m: [cos, sin, -sin, cos, 0.0, 0.0] }).mul(&anicraft_engine::geom::Affine::translate(-442.0, -542.0));
+                let turn = anicraft_engine::geom::Affine::translate(442.0, 542.0)
+                    .mul(&anicraft_engine::geom::Affine { m: [cos, sin, -sin, cos, 0.0, 0.0] })
+                    .mul(&anicraft_engine::geom::Affine::translate(-442.0, -542.0));
                 let [a, b, c, d, e, f] = turn.m;
                 self.run("modify.transform", json!({"a": a, "b": b, "c": c, "d": d, "e": e, "f": f}));
             }
             Some("layeropacity") => {
                 // Layer opacity (ADR 0111, #279): the top two layers faded, each as one, with
                 // the percentage beside their names; Layer Properties open on the active one.
-                let ids: Vec<u64> = self.s.timeline().layers.iter().filter(|l| !matches!(l.kind, anicraft_engine::doc::LayerKind::Folder | anicraft_engine::doc::LayerKind::Camera)).map(|l| l.id.0).collect();
+                let ids: Vec<u64> = self
+                    .s
+                    .timeline()
+                    .layers
+                    .iter()
+                    .filter(|l| !matches!(l.kind, anicraft_engine::doc::LayerKind::Folder | anicraft_engine::doc::LayerKind::Camera))
+                    .map(|l| l.id.0)
+                    .collect();
                 for (id, opacity) in ids.iter().zip([40, 65]) {
                     self.run("layer.set_opacity", json!({"layer": id, "opacity": opacity}));
                 }
@@ -2592,7 +2926,8 @@ impl App {
                     let r = self.run("raw.move_point", json!({"x": 480, "y": 120, "to_x": 520, "to_y": 214, "snap": 10, "merge": false}));
                     let f = |k: &str| r.as_ref().and_then(|v| v.get(k)).and_then(Value::as_f64).unwrap_or(0.0) as f32;
                     self.raw_points = r.as_ref().and_then(|v| v.get("points")).cloned().unwrap_or(Value::Null);
-                    self.snap_ring = r.as_ref().and_then(|v| v.get("snapped")).filter(|v| v.is_object()).map(|_| anicraft_engine::geom::Vec2::new(f("x"), f("y")));
+                    self.snap_ring =
+                        r.as_ref().and_then(|v| v.get("snapped")).filter(|v| v.is_object()).map(|_| anicraft_engine::geom::Vec2::new(f("x"), f("y")));
                     self.drag = Drag::RawPoint { at: egui::pos2(f("x"), f("y")), off: egui::Vec2::ZERO };
                 }
                 self.tool = Tool::Select;
@@ -2622,7 +2957,8 @@ impl App {
                 if let (Some(_), Some(h)) = (v, pts.handles.iter().find(|h| h.anchor.distance(anchor) < 0.5 && h.at.y > anchor.y)) {
                     self.s.begin_gesture(tr_noop!("Move Handle"));
                     let r = self.run("raw.move_handle", json!({"id": h.id.0, "cmd": h.cmd, "slot": h.slot, "dx": 40, "dy": 10, "merge": false}));
-                    self.raw_touched = r.as_ref().map(|v| v["changed"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect()).unwrap_or_default();
+                    self.raw_touched =
+                        r.as_ref().map(|v| v["changed"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect()).unwrap_or_default();
                     self.drag = Drag::RawHandle { id: h.id, cmd: h.cmd, slot: h.slot, last: egui::pos2(h.at.x + 40.0, h.at.y + 10.0) };
                 }
             }
@@ -2632,8 +2968,14 @@ impl App {
                 // added on its right side, pulled out and made smooth, selected with its handle
                 // pair showing.
                 self.run("layer.new", json!({}));
-                self.run("draw.rect", json!({"x": 240, "y": 140, "w": 320, "h": 260, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}));
-                self.run("draw.ellipse", json!({"x": 640, "y": 170, "w": 240, "h": 200, "fill": "#3d8bfd", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 240, "y": 140, "w": 320, "h": 260, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}),
+                );
+                self.run(
+                    "draw.ellipse",
+                    json!({"x": 640, "y": 170, "w": 240, "h": 200, "fill": "#3d8bfd", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}),
+                );
                 self.run("edit.deselect", json!({}));
                 self.run("raw.delete_points", json!({"points": [[240, 140]]}));
                 self.run("raw.add_point", json!({"x": 560, "y": 270}));
@@ -2658,7 +3000,10 @@ impl App {
                 // Snapping while drawing (ADR 0045): a line being drawn from a corner of a raw
                 // square, its end snapping onto the square's other corner (the ring).
                 self.run("layer.new", json!({}));
-                self.run("draw.rect", json!({"x": 240, "y": 140, "w": 320, "h": 260, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 240, "y": 140, "w": 320, "h": 260, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}),
+                );
                 self.run("edit.deselect", json!({}));
                 self.tool = Tool::Line;
                 self.drag = Drag::Shape { start: egui::pos2(240.0, 400.0), cur: egui::pos2(560.0, 140.0) };
@@ -2674,7 +3019,10 @@ impl App {
                     self.run("view.guide_add", json!({"axis": axis, "at": at}));
                 }
                 self.run("layer.new", json!({}));
-                self.run("draw.rect", json!({"x": 320, "y": 160, "w": 240, "h": 160, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": true}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 320, "y": 160, "w": 240, "h": 160, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": true}),
+                );
                 self.run("edit.deselect", json!({}));
                 self.tool = Tool::Rect;
                 self.drag = Drag::Shape { start: egui::pos2(960.0, 160.0), cur: egui::pos2(1120.0, 400.0) };
@@ -2690,11 +3038,17 @@ impl App {
                 // with a line drawn across it there, its connected points showing under the
                 // Subselection tool; the stage around it dimmed, the way back above.
                 self.run("layer.new", json!({}));
-                self.run("draw.rect", json!({"x": 260, "y": 160, "w": 300, "h": 220, "fill": "#e8553b", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 260, "y": 160, "w": 300, "h": 220, "fill": "#e8553b", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}),
+                );
                 self.run("modify.convert_to_symbol", json!({"name": "Badge"}));
                 self.run("symbol.edit", json!({}));
                 self.run("draw.line", json!({"x0": -190, "y0": 40, "x1": 190, "y1": -40, "stroke": "#1b2a4a", "stroke_width": 3, "object": false}));
-                self.run("draw.ellipse", json!({"x": 60, "y": -150, "w": 140, "h": 140, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}));
+                self.run(
+                    "draw.ellipse",
+                    json!({"x": 60, "y": -150, "w": 140, "h": 140, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}),
+                );
                 self.run("edit.deselect", json!({}));
                 self.tool = Tool::Subselect;
                 self.run("raw.subselect", json!({"x": 0, "y": 60, "slop": 4}));
@@ -2707,7 +3061,10 @@ impl App {
                 // outer group dimmed, the way back above (Scene 1 › Group › Group).
                 self.run("layer.new", json!({"name": "Badges"}));
                 self.run("draw.rect", json!({"x": 300, "y": 180, "w": 260, "h": 200, "radius": 30, "fill": "#e8553b", "stroke": "#1b2a4a", "stroke_width": 3, "object": false}));
-                self.run("draw.ellipse", json!({"x": 380, "y": 220, "w": 100, "h": 100, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": true}));
+                self.run(
+                    "draw.ellipse",
+                    json!({"x": 380, "y": 220, "w": 100, "h": 100, "fill": "#f2c14e", "stroke": "#1b2a4a", "stroke_width": 3, "object": true}),
+                );
                 let mine: Vec<u64> = self.s.visible_elements().iter().map(|e| e.id.0).collect();
                 self.run("element.select", json!({"ids": mine}));
                 self.run("modify.group", json!({}));
@@ -2735,7 +3092,8 @@ impl App {
                     let x = 120.0 + 260.0 * i as f32;
                     self.run("edit.deselect", json!({}));
                     let a = self.run("draw.rect", json!({"x": x, "y": 260, "w": 140, "h": 140, "fill": "#e8553b", "stroke": null, "object": true}));
-                    let b = self.run("draw.ellipse", json!({"x": x + 70.0, "y": 200, "w": 120, "h": 120, "fill": "#3d8bfd", "stroke": null, "object": true}));
+                    let b = self
+                        .run("draw.ellipse", json!({"x": x + 70.0, "y": 200, "w": 120, "h": 120, "fill": "#3d8bfd", "stroke": null, "object": true}));
                     let ids: Vec<u64> = [a, b].iter().flatten().filter_map(|v| v["element"].as_u64()).collect();
                     self.run("element.select", json!({"ids": ids}));
                     let v = self.run("modify.combine", json!({"op": op}));
@@ -2758,7 +3116,10 @@ impl App {
                 // instance as drawn and one stretched wide (its corners stay round), the wide one
                 // selected; "nineslicedit" opens the symbol with its guides on the stage.
                 self.run("layer.new", json!({"name": "Panels"}));
-                self.run("draw.rect", json!({"x": 80, "y": 560, "w": 200, "h": 80, "radius": 24, "fill": "#2a9d8f", "stroke": "#264653", "stroke_width": 4}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 80, "y": 560, "w": 200, "h": 80, "radius": 24, "fill": "#2a9d8f", "stroke": "#264653", "stroke_width": 4}),
+                );
                 self.run("modify.convert_to_symbol", json!({"name": "Panel"}));
                 self.run("symbol.set_kind", json!({"kind": "movie_clip"}));
                 self.run("symbol.set_scale_grid", json!({"left": -70, "right": 70, "top": -14, "bottom": 14}));
@@ -2846,7 +3207,14 @@ impl App {
                 self.brush.size = 24.0;
                 self.brush.mode = crate::brushtool::BrushOptions::default().mode;
                 if which == "brushing" {
-                    self.brush_samples = (0..=40).map(|i| (anicraft_engine::geom::Vec2::new(150.0 + i as f32 * 9.0, 610.0 - (i as f32 * 0.16).sin() * 30.0), Some(0.3 + i as f32 / 60.0))).collect();
+                    self.brush_samples = (0..=40)
+                        .map(|i| {
+                            (
+                                anicraft_engine::geom::Vec2::new(150.0 + i as f32 * 9.0, 610.0 - (i as f32 * 0.16).sin() * 30.0),
+                                Some(0.3 + i as f32 / 60.0),
+                            )
+                        })
+                        .collect();
                     self.drag = Drag::Brush;
                 }
             }
@@ -2858,8 +3226,14 @@ impl App {
                 self.run("draw.object_drawing", json!({"on": which != "polygonlasso"}));
                 match which {
                     "distort" => {
-                        self.run("draw.rect", json!({"x": 380, "y": 180, "w": 420, "h": 260, "fill": "#e8553b", "stroke": "#1b2a4a", "stroke_width": 3}));
-                        self.run("paint.set_fill", json!({"type": "linear", "stops": [{"offset": 0, "color": "#f2c14e"}, {"offset": 1, "color": "#e8553b"}]}));
+                        self.run(
+                            "draw.rect",
+                            json!({"x": 380, "y": 180, "w": 420, "h": 260, "fill": "#e8553b", "stroke": "#1b2a4a", "stroke_width": 3}),
+                        );
+                        self.run(
+                            "paint.set_fill",
+                            json!({"type": "linear", "stops": [{"offset": 0, "color": "#f2c14e"}, {"offset": 1, "color": "#e8553b"}]}),
+                        );
                         let rect = self.s.selection.id_list();
                         self.run("draw.star", json!({"cx": 590, "cy": 310, "outer": 95, "shape": "star", "sides": 5, "point_size": 0.5, "fill": "#3d8bfd", "stroke": "#1b2a4a", "stroke_width": 3}));
                         let mut ids = self.s.selection.id_list();
@@ -2897,7 +3271,13 @@ impl App {
                                 let (fx, fy) = (x as f32, y as f32);
                                 let sun = (fx - 115.0).hypot(fy - 32.0) < 20.0;
                                 let hill = fy > 75.0 - 22.0 * ((fx - 50.0) / 55.0).cos().max(-1.0);
-                                rgba.extend(if hill { [61u8, 153, 112, 255] } else if sun { [242, 193, 78, 255] } else { [124, 185, 232, 255] });
+                                rgba.extend(if hill {
+                                    [61u8, 153, 112, 255]
+                                } else if sun {
+                                    [242, 193, 78, 255]
+                                } else {
+                                    [124, 185, 232, 255]
+                                });
                             }
                         }
                         let id = anicraft_engine::doc::BitmapId(self.s.doc.alloc_id());
@@ -2916,7 +3296,10 @@ impl App {
                         }
                     }
                     "polygonlasso" => {
-                        self.run("draw.rect", json!({"x": 340, "y": 180, "w": 420, "h": 260, "fill": "#7cc576", "stroke": "#1b2a4a", "stroke_width": 3}));
+                        self.run(
+                            "draw.rect",
+                            json!({"x": 340, "y": 180, "w": 420, "h": 260, "fill": "#7cc576", "stroke": "#1b2a4a", "stroke_width": 3}),
+                        );
                         self.run("edit.deselect", json!({}));
                         self.tool = Tool::Lasso;
                         self.lasso_mode = crate::lasso::Mode::Polygon;
@@ -2947,7 +3330,16 @@ impl App {
                 };
                 match which {
                     "polystar" => {
-                        for (k, (shape, sides, size, fill)) in [("polygon", 3, 0.5, "#e8553b"), ("polygon", 6, 0.5, "#f2c14e"), ("star", 5, 0.5, "#3d8bfd"), ("star", 8, 0.2, "#7cc576"), ("star", 12, 0.8, "#d6336c")].into_iter().enumerate() {
+                        for (k, (shape, sides, size, fill)) in [
+                            ("polygon", 3, 0.5, "#e8553b"),
+                            ("polygon", 6, 0.5, "#f2c14e"),
+                            ("star", 5, 0.5, "#3d8bfd"),
+                            ("star", 8, 0.2, "#7cc576"),
+                            ("star", 12, 0.8, "#d6336c"),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
                             self.run("draw.star", with(json!({"cx": 170 + k as i32 * 190, "cy": 300, "outer": 80, "shape": shape, "sides": sides, "point_size": size, "fill": fill})));
                         }
                         self.run("edit.deselect", json!({}));
@@ -2958,9 +3350,13 @@ impl App {
                         self.run("draw.rect", with(json!({"x": 120, "y": 160, "w": 360, "h": 300, "fill": "#f2c14e"})));
                         self.run("draw.ellipse", with(json!({"x": 600, "y": 160, "w": 360, "h": 300, "fill": "#3d8bfd"})));
                         self.run("edit.deselect", json!({}));
-                        let wave = |y: f32| -> Vec<[f32; 2]> { (0..=80).map(|i| [60.0 + i as f32 * 12.0, y + (i as f32 * 0.25).sin() * 30.0]).collect() };
+                        let wave =
+                            |y: f32| -> Vec<[f32; 2]> { (0..=80).map(|i| [60.0 + i as f32 * 12.0, y + (i as f32 * 0.25).sin() * 30.0]).collect() };
                         // Started in the yellow rectangle: it paints only there.
-                        self.run("draw.brush", json!({"points": wave(250.0).into_iter().skip(10).collect::<Vec<_>>(), "size": 36, "mode": "inside", "color": "#e8553b"}));
+                        self.run(
+                            "draw.brush",
+                            json!({"points": wave(250.0).into_iter().skip(10).collect::<Vec<_>>(), "size": 36, "mode": "inside", "color": "#e8553b"}),
+                        );
                         // The blue oval selected: Paint Selection keeps to it.
                         if let Some(oval) = self.s.visible_elements().iter().find(|e| matches!(&e.kind, anicraft_engine::doc::ElementKind::Shape(sh) if sh.fill == Some(anicraft_engine::doc::Paint::Solid(anicraft_engine::doc::Rgba::hex(0x3d8bfd))))).map(|e| e.id.0) {
                             self.run("element.select", json!({"ids": [oval]}));
@@ -2976,13 +3372,19 @@ impl App {
                         if let Some(id) = v.and_then(|v| v["element"].as_u64()) {
                             self.run("symbol.edit", json!({"id": id}));
                             // Inside, in the object's own space: a line across merges with it alone.
-                            self.run("draw.line", json!({"x0": -200, "y0": -40, "x1": 200, "y1": 60, "stroke": "#1b2a4a", "stroke_width": 3, "object": false}));
+                            self.run(
+                                "draw.line",
+                                json!({"x0": -200, "y0": -40, "x1": 200, "y1": 60, "stroke": "#1b2a4a", "stroke_width": 3, "object": false}),
+                            );
                             self.run("edit.deselect", json!({}));
                         }
                         self.tool = Tool::Select;
                     }
                     _ => {
-                        self.run("draw.star", with(json!({"cx": 300, "cy": 320, "outer": 120, "shape": "star", "sides": 5, "point_size": 0.5, "fill": "#3d8bfd"})));
+                        self.run(
+                            "draw.star",
+                            with(json!({"cx": 300, "cy": 320, "outer": 120, "shape": "star", "sides": 5, "point_size": 0.5, "fill": "#3d8bfd"})),
+                        );
                         self.run("draw.rect", with(json!({"x": 560, "y": 200, "w": 360, "h": 220, "fill": "#e8553b"})));
                         crate::shape_envelope::open(self);
                         if let Some((_, _, mesh)) = self.s.envelope() {
@@ -3015,7 +3417,9 @@ impl App {
                 self.tool = Tool::Eraser;
                 self.eraser = crate::erasertool::EraserOptions { size: 30.0, ..Default::default() };
                 if which == "erasing" {
-                    self.brush_samples = (0..=40).map(|i| (anicraft_engine::geom::Vec2::new(700.0 + i as f32 * 9.0, 470.0 - (i as f32 * 0.2).sin() * 40.0), None)).collect();
+                    self.brush_samples = (0..=40)
+                        .map(|i| (anicraft_engine::geom::Vec2::new(700.0 + i as f32 * 9.0, 470.0 - (i as f32 * 0.2).sin() * 40.0), None))
+                        .collect();
                     self.drag = Drag::Eraser;
                 }
             }
@@ -3037,11 +3441,18 @@ impl App {
                 self.run("draw.brush", json!({"points": s_curve, "size": 30, "roundness": 15, "angle": 0, "tilt_angle": true, "color": "#1b2a4a"}));
                 let lying: Vec<[f32; 5]> = (0..=60).map(|i| [140.0 + i as f32 * 8.6, 380.0, 1.0, 90.0 - i as f32 * 1.5, 0.0]).collect();
                 self.run("draw.brush", json!({"points": lying, "size": 14, "tilt_width": true, "color": "#e8553b"}));
-                let wave = |y: f32| -> Vec<[f32; 3]> { (0..=60).map(|i| [140.0 + i as f32 * 8.6, y + (i as f32 * 0.16).sin() * 22.0, 0.4 + 0.6 * (i as f32 / 60.0 * std::f32::consts::PI).sin()]).collect() };
+                let wave = |y: f32| -> Vec<[f32; 3]> {
+                    (0..=60)
+                        .map(|i| {
+                            [140.0 + i as f32 * 8.6, y + (i as f32 * 0.16).sin() * 22.0, 0.4 + 0.6 * (i as f32 / 60.0 * std::f32::consts::PI).sin()]
+                        })
+                        .collect()
+                };
                 self.run("draw.brush", json!({"points": wave(500.0), "preset": "charcoal", "size": 34, "color": "#3a4150"}));
                 self.run("draw.brush", json!({"points": wave(620.0), "preset": "spatter", "size": 9, "color": "#3d8bfd"}));
                 // Sample artwork's labels are document text, not interface text.
-                for (y, text) in [(180.0, "Tilt turns the nib"), (360.0, "Tilt widens the tip"), (470.0, "Charcoal"), (610.0, "Spatter")] { // i18n-exempt: sample text
+                for (y, text) in [(180.0, "Tilt turns the nib"), (360.0, "Tilt widens the tip"), (470.0, "Charcoal"), (610.0, "Spatter")] {
+                    // i18n-exempt: sample text
                     self.run("text.create", json!({"x": 720, "y": y, "text": text, "size": 22, "color": "#f4f1ea"}));
                 }
                 self.run("edit.deselect", json!({}));
@@ -3057,8 +3468,15 @@ impl App {
                 // with the hint that says how to erase inside it.
                 self.run("layer.new", json!({"name": "Erased"}));
                 self.run("draw.object_drawing", json!({"on": false}));
-                let stops = vec![anicraft_engine::doc::GradientStop { offset: 0.0, color: anicraft_engine::doc::Rgba::hex(0xe8553b) }, anicraft_engine::doc::GradientStop { offset: 1.0, color: anicraft_engine::doc::Rgba::hex(0x3d8bfd) }];
-                self.s.style.fill_paint = Some(anicraft_engine::doc::Paint::linear(anicraft_engine::geom::Vec2::new(120.0, 0.0), anicraft_engine::geom::Vec2::new(600.0, 0.0), stops));
+                let stops = vec![
+                    anicraft_engine::doc::GradientStop { offset: 0.0, color: anicraft_engine::doc::Rgba::hex(0xe8553b) },
+                    anicraft_engine::doc::GradientStop { offset: 1.0, color: anicraft_engine::doc::Rgba::hex(0x3d8bfd) },
+                ];
+                self.s.style.fill_paint = Some(anicraft_engine::doc::Paint::linear(
+                    anicraft_engine::geom::Vec2::new(120.0, 0.0),
+                    anicraft_engine::geom::Vec2::new(600.0, 0.0),
+                    stops,
+                ));
                 self.s.style.lock_fill = true;
                 self.run("draw.rect", json!({"x": 120, "y": 120, "w": 480, "h": 240, "stroke": null}));
                 self.s.style.fill_paint = None;
@@ -3163,8 +3581,17 @@ impl App {
             Some("plugineases") => {
                 // The demo ball's tween on a plug-in's ease (Smooth Steps 4 of the sample
                 // Stepped Eases), the timeline's ease menu open on it (ANICRAFT_PLUGINS set).
-                let ball = self.s.timeline().layers.iter().find(|l| l.keyframes.first().is_some_and(|k| k.tween.is_some() && k.motion.is_none())).map(|l| l.id.0);
-                let ease = anicraft_engine::cmds_ease::plugin_eases(&self.s).into_iter().find(|(_, c)| c.id.starts_with("smooth")).or_else(|| anicraft_engine::cmds_ease::plugin_eases(&self.s).into_iter().next());
+                let ball = self
+                    .s
+                    .timeline()
+                    .layers
+                    .iter()
+                    .find(|l| l.keyframes.first().is_some_and(|k| k.tween.is_some() && k.motion.is_none()))
+                    .map(|l| l.id.0);
+                let ease = anicraft_engine::cmds_ease::plugin_eases(&self.s)
+                    .into_iter()
+                    .find(|(_, c)| c.id.starts_with("smooth"))
+                    .or_else(|| anicraft_engine::cmds_ease::plugin_eases(&self.s).into_iter().next());
                 if let (Some(id), Some((p, c))) = (ball, ease) {
                     self.run("layer.select", json!({"layer": id}));
                     self.run("timeline.goto", json!({"frame": 4}));
@@ -3177,12 +3604,29 @@ impl App {
                 // The demo's ball: its classic tween eased by a custom curve of three segments
                 // that overshoots and settles (saved as "Overshoot"), the Custom Ease window open
                 // on it with a point picked; or Elastic Out on its own Position group.
-                let ball = self.s.timeline().layers.iter().find(|l| l.keyframes.first().is_some_and(|k| k.tween.is_some() && k.motion.is_none())).map(|l| l.id.0);
+                let ball = self
+                    .s
+                    .timeline()
+                    .layers
+                    .iter()
+                    .find(|l| l.keyframes.first().is_some_and(|k| k.tween.is_some() && k.motion.is_none()))
+                    .map(|l| l.id.0);
                 if let Some(id) = ball {
                     self.run("layer.select", json!({"layer": id}));
                     self.run("timeline.goto", json!({"frame": 4}));
                     let start = self.s.active_layer().and_then(|l| l.keyframe_at(4)).map_or(0, |k| k.start);
-                    let curve = json!([[0, 0], [0.12, 0.6], [0.22, 1.25], [0.38, 1.25], [0.5, 1.25], [0.55, 0.85], [0.66, 0.85], [0.76, 0.85], [0.86, 1.0], [1, 1]]);
+                    let curve = json!([
+                        [0, 0],
+                        [0.12, 0.6],
+                        [0.22, 1.25],
+                        [0.38, 1.25],
+                        [0.5, 1.25],
+                        [0.55, 0.85],
+                        [0.66, 0.85],
+                        [0.76, 0.85],
+                        [0.86, 1.0],
+                        [1, 1]
+                    ]);
                     self.run("timeline.set_easing", json!({"frame": start, "easing": {"custom": curve}}));
                     self.run("ease.save", json!({"frame": start, "name": "Overshoot"}));
                     if which == "easepreset" {
@@ -3286,7 +3730,10 @@ impl App {
                 // A three-limb arm on an armature (ADR 0043): bent by IK at frame 1, the elbow
                 // limited, a second pose at frame 24, the elbow's bone selected.
                 self.run("layer.new", json!({"name": "Puppet"}));
-                self.run("draw.rect", json!({"x": 315, "y": 400, "w": 170, "h": 40, "radius": 20, "fill": "#ff9f43", "stroke": "#1b2a4a", "stroke_width": 3}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 315, "y": 400, "w": 170, "h": 40, "radius": 20, "fill": "#ff9f43", "stroke": "#1b2a4a", "stroke_width": 3}),
+                );
                 let id = |v: Option<Value>, k: &str| v.and_then(|v| v[k].as_u64()).unwrap_or(0);
                 let made = self.run("modify.convert_to_symbol", json!({"name": "Limb"}));
                 let (symbol, root) = (id(made.clone(), "symbol"), id(made, "instance"));
@@ -3308,9 +3755,15 @@ impl App {
                 // Translation.
                 self.run("layer.new", json!({"name": "Critter"}));
                 let id = |v: Option<Value>, k: &str| v.and_then(|v| v[k].as_u64()).unwrap_or(0);
-                self.run("draw.rect", json!({"x": 260, "y": 300, "w": 190, "h": 110, "radius": 36, "fill": "#5f8dd3", "stroke": "#1b2a4a", "stroke_width": 3}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 260, "y": 300, "w": 190, "h": 110, "radius": 36, "fill": "#5f8dd3", "stroke": "#1b2a4a", "stroke_width": 3}),
+                );
                 let body = id(self.run("modify.convert_to_symbol", json!({"name": "Body"})), "instance");
-                self.run("draw.rect", json!({"x": 450, "y": 341, "w": 120, "h": 28, "radius": 14, "fill": "#ff9f43", "stroke": "#1b2a4a", "stroke_width": 3}));
+                self.run(
+                    "draw.rect",
+                    json!({"x": 450, "y": 341, "w": 120, "h": 28, "radius": 14, "fill": "#ff9f43", "stroke": "#1b2a4a", "stroke_width": 3}),
+                );
                 let made = self.run("modify.convert_to_symbol", json!({"name": "Tail"}));
                 let (symbol, t1) = (id(made.clone(), "symbol"), id(made, "instance"));
                 let t2 = id(self.run("library.place", json!({"symbol": symbol, "x": 620, "y": 355})), "element");
@@ -3334,7 +3787,8 @@ impl App {
                 self.run("layer.new", json!({"name": "Tail"}));
                 let d = "M220 260 C300 252 420 250 540 262 C660 274 760 280 860 296 C872 300 872 306 860 308 C760 318 660 318 540 316 C420 314 300 334 220 340 C200 340 200 260 220 260 Z";
                 let id = |v: Option<Value>, k: &str| v.and_then(|v| v[k].as_u64()).unwrap_or(0);
-                let shape = id(self.run("draw.path", json!({"d": d, "fill": "#e8833a", "stroke": "#4a2c14", "stroke_width": 3, "object": true})), "element");
+                let shape =
+                    id(self.run("draw.path", json!({"d": d, "fill": "#e8833a", "stroke": "#4a2c14", "stroke_width": 3, "object": true})), "element");
                 self.run("timeline.insert_frame", json!({"frame": 23}));
                 self.run("timeline.goto", json!({"frame": 0}));
                 let mut bone = id(self.run("bone.add_in_shape", json!({"shape": shape, "head": [220, 300], "tail": [380, 296]})), "bone");
@@ -3369,7 +3823,8 @@ impl App {
                     d.push_str(&format!("L{} {y} ", 540.0 + half(*y)));
                 }
                 d.push('Z');
-                let body = id(self.run("draw.path", json!({"d": d, "fill": "#5f8dd3", "stroke": "#1b2a4a", "stroke_width": 3, "object": true})), "element");
+                let body =
+                    id(self.run("draw.path", json!({"d": d, "fill": "#5f8dd3", "stroke": "#1b2a4a", "stroke_width": 3, "object": true})), "element");
                 // The plume: a leaf from the top of the head up, a point every 10 px.
                 let wide = |y: f32| 3.0 + 9.0 * (1.0 - ((y - 105.0) / 45.0).powi(2)).max(0.0);
                 let ys: Vec<f32> = (0..=9).map(|i| 150.0 - 10.0 * i as f32).collect();
@@ -3381,8 +3836,12 @@ impl App {
                     d.push_str(&format!("L{} {y} ", 540.0 + wide(*y)));
                 }
                 d.push('Z');
-                let plume = id(self.run("draw.path", json!({"d": d, "fill": "#e8833a", "stroke": "#4a2c14", "stroke_width": 2, "object": true})), "element");
-                self.run("draw.rect", json!({"x": 496, "y": 150, "w": 88, "h": 96, "radius": 42, "fill": "#ffd9a8", "stroke": "#1b2a4a", "stroke_width": 3}));
+                let plume =
+                    id(self.run("draw.path", json!({"d": d, "fill": "#e8833a", "stroke": "#4a2c14", "stroke_width": 2, "object": true})), "element");
+                self.run(
+                    "draw.rect",
+                    json!({"x": 496, "y": 150, "w": 88, "h": 96, "radius": 42, "fill": "#ffd9a8", "stroke": "#1b2a4a", "stroke_width": 3}),
+                );
                 let head = id(self.run("modify.convert_to_symbol", json!({"name": "Head"})), "instance");
                 self.run("timeline.insert_frame", json!({"frame": 23}));
                 self.run("timeline.goto", json!({"frame": 0}));
@@ -3399,7 +3858,9 @@ impl App {
                 let crest = id(self.run("bone.add", json!({"from": head, "to": plume, "tail": [540, 150]})), "bone");
                 let f1 = id(self.run("bone.add_in_shape", json!({"parent": crest, "tail": [540, 105]})), "bone");
                 let f2 = id(self.run("bone.add_in_shape", json!({"parent": f1, "tail": [540, 62]})), "bone");
-                for (b, (a, z)) in spine.iter().chain([&neck, &crest, &f1, &f2]).zip([(4, -3), (9, -8), (11, -10), (14, -12), (6, -4), (22, -18), (30, -26)]) {
+                for (b, (a, z)) in
+                    spine.iter().chain([&neck, &crest, &f1, &f2]).zip([(4, -3), (9, -8), (11, -10), (14, -12), (6, -4), (22, -18), (30, -26)])
+                {
                     self.run("bone.pose", json!({"bone": b, "angle": a, "frame": 0}));
                     self.run("bone.pose", json!({"bone": b, "angle": z, "frame": 23}));
                 }
@@ -3425,10 +3886,12 @@ impl App {
                 }
                 d.push('Z');
                 let id = |v: Option<Value>, k: &str| v.and_then(|v| v[k].as_u64()).unwrap_or(0);
-                let shape = id(self.run("draw.path", json!({"d": d, "fill": "#e8833a", "stroke": "#4a2c14", "stroke_width": 3, "object": true})), "element");
+                let shape =
+                    id(self.run("draw.path", json!({"d": d, "fill": "#e8833a", "stroke": "#4a2c14", "stroke_width": 3, "object": true})), "element");
                 self.run("timeline.insert_frame", json!({"frame": 23}));
                 self.run("timeline.goto", json!({"frame": 0}));
-                let mut bone = id(self.run("bone.add_in_shape", json!({"shape": shape, "head": [222.0, mid(222.0)], "tail": [380.0, mid(380.0)]})), "bone");
+                let mut bone =
+                    id(self.run("bone.add_in_shape", json!({"shape": shape, "head": [222.0, mid(222.0)], "tail": [380.0, mid(380.0)]})), "bone");
                 let mut bones = vec![bone];
                 for x in [540.0, 700.0, 850.0] {
                     bone = id(self.run("bone.add_in_shape", json!({"parent": bone, "tail": [x, mid(x)]})), "bone");
@@ -3442,7 +3905,14 @@ impl App {
                 let b2 = bones.get(1).copied().unwrap_or(0);
                 self.bone_sel = Some(anicraft_engine::doc::BoneId(b2));
                 self.tool = Tool::Bind;
-                self.bind = crate::bind_tool::BindOptions { paint: true, radius: 55.0, strength: 35.0, point: Some(14), preview: Some(anicraft_engine::geom::Vec2::new(500.0, mid(500.0) - 20.0)), ..Default::default() };
+                self.bind = crate::bind_tool::BindOptions {
+                    paint: true,
+                    radius: 55.0,
+                    strength: 35.0,
+                    point: Some(14),
+                    preview: Some(anicraft_engine::geom::Vec2::new(500.0, mid(500.0) - 20.0)),
+                    ..Default::default()
+                };
                 // A stroke along the top edge, still under way.
                 self.s.begin_gesture(tr_noop!("Paint Weights"));
                 let at: Vec<[f32; 2]> = (0..25).map(|i| 300.0 + 8.0 * i as f32).map(|x| [x, mid(x) - 20.0]).collect();
@@ -3475,7 +3945,9 @@ impl App {
                 // The Swatches panel (ADR 0078): a palette of the artist's own added to the
                 // default set, one picked, a gradient on the selected shape.
                 // i18n-exempt: swatch names are document data (a screenshot sample), not interface text
-                for (c, name) in [("#264653", "Deep teal"), ("#2a9d8f", "Teal"), ("#e9c46a", "Saffron"), ("#f4a261", "Sandy"), ("#e76f51", "Burnt sienna")] {
+                for (c, name) in
+                    [("#264653", "Deep teal"), ("#2a9d8f", "Teal"), ("#e9c46a", "Saffron"), ("#f4a261", "Sandy"), ("#e76f51", "Burnt sienna")]
+                {
                     self.run("swatch.add", json!({"color": c, "name": name}));
                 }
                 self.run("swatch.add", json!({"type": "linear", "stops": [{"offset": 0, "color": "#264653"}, {"offset": 0.5, "color": "#e9c46a"}, {"offset": 1, "color": "#e76f51"}], "name": "Dusk"}));
@@ -3489,7 +3961,8 @@ impl App {
                 // A tapered brush-like stroke being shaped with the Width tool: one width point
                 // pushed out on its left side and selected.
                 let wave: Vec<[f32; 2]> = (0..=200).map(|i| [180.0 + i as f32 * 4.0, 420.0 - (i as f32 * 0.035).sin() * 110.0]).collect();
-                if let Some(v) = self.run("draw.freehand", json!({"points": wave, "stroke": "#1b2a4a", "stroke_width": 14, "profile": "taper_both"})) {
+                if let Some(v) = self.run("draw.freehand", json!({"points": wave, "stroke": "#1b2a4a", "stroke_width": 14, "profile": "taper_both"}))
+                {
                     let id = anicraft_engine::doc::ElementId(v["element"].as_u64().unwrap_or(0));
                     if let Some(w) = self.run("stroke.set_width_point", json!({"id": id.0, "t": 0.3, "left": 2.4, "right": 0.9})) {
                         self.width_sel = w["index"].as_u64().map(|i| (id, i as usize));
@@ -3497,7 +3970,10 @@ impl App {
                 }
                 self.tool = Tool::Width;
             }
-            Some(which @ ("array" | "array-hidden" | "array-polish" | "array-polish-off" | "array-radial" | "array-grid" | "array-grid-flipped" | "array-grid-stagger" | "array-grid-unique")) => {
+            Some(
+                which @ ("array" | "array-hidden" | "array-polish" | "array-polish-off" | "array-radial" | "array-grid" | "array-grid-flipped"
+                | "array-grid-stagger" | "array-grid-unique"),
+            ) => {
                 crate::array_panel::screenshot(self, which);
             }
             Some("array-history") if self.shot.is_some() => {
@@ -3515,11 +3991,31 @@ impl App {
                 crate::array_panel::screenshot(self, "array-transform");
                 crate::tabs::quit(self);
             }
-            Some(which) if self.shot.is_some()
-                && (which.starts_with("array-radial-open:") || matches!(which, "array-transform" | "array-transform-radial"
-                    | "array-easing-global" | "array-easing-segment" | "array-easing-segment-middle" | "array-easing-segment-end"
-                    | "array-colour-tint" | "array-colour-brightness" | "array-colour-advanced" | "array-blur" | "array-blur-spiral" | "array-blur-circle"
-                    | "array-shadow-glow" | "array-glow-shadow" | "array-bevel" | "array-gradient-glow" | "array-gradient-bevel" | "array-adjust-color")) => {
+            Some(which)
+                if self.shot.is_some()
+                    && (which.starts_with("array-radial-open:")
+                        || matches!(
+                            which,
+                            "array-transform"
+                                | "array-transform-radial"
+                                | "array-easing-global"
+                                | "array-easing-segment"
+                                | "array-easing-segment-middle"
+                                | "array-easing-segment-end"
+                                | "array-colour-tint"
+                                | "array-colour-brightness"
+                                | "array-colour-advanced"
+                                | "array-blur"
+                                | "array-blur-spiral"
+                                | "array-blur-circle"
+                                | "array-shadow-glow"
+                                | "array-glow-shadow"
+                                | "array-bevel"
+                                | "array-gradient-glow"
+                                | "array-gradient-bevel"
+                                | "array-adjust-color"
+                        )) =>
+            {
                 crate::array_panel::screenshot(self, which);
             }
             Some(which @ ("gradient" | "gradientbucket")) => {
@@ -3530,7 +4026,10 @@ impl App {
                 self.perform("file.new", json!({"width": 640, "height": 400}));
                 self.run("draw.rect", json!({"x": 0, "y": 0, "w": 640, "h": 400, "fill": "#14213d", "stroke": null}));
                 self.run("draw.rect", json!({"x": 40, "y": 60, "w": 200, "h": 280, "stroke": null}));
-                self.run("paint.set_fill", json!({"type": "linear", "stops": [{"offset": 0, "color": "#e76f51"}, {"offset": 1, "color": "#f4a261"}], "spread": "reflect"}));
+                self.run(
+                    "paint.set_fill",
+                    json!({"type": "linear", "stops": [{"offset": 0, "color": "#e76f51"}, {"offset": 1, "color": "#f4a261"}], "spread": "reflect"}),
+                );
                 self.run("paint.transform_fill", json!({"scale_x": 0.3, "rotate": 30}));
                 self.run("draw.ellipse", json!({"x": 280, "y": 50, "w": 320, "h": 300, "stroke": null}));
                 self.run("paint.set_fill", json!({"type": "radial", "stops": [{"offset": 0, "color": "#ffffff"}, {"offset": 0.45, "color": "#8ecae6"}, {"offset": 1, "color": "#023047"}], "focal": 0.55}));
@@ -3556,7 +4055,14 @@ impl App {
                     let (mid, end) = (frames / 2, frames.saturating_sub(1));
                     let x0 = self.run("motion.info", json!({"frame": 0})).and_then(|v| v["values"]["x"].as_f64()).unwrap_or(0.0);
                     let y0 = self.run("motion.info", json!({"frame": 0})).and_then(|v| v["values"]["y"].as_f64()).unwrap_or(0.0);
-                    for (p, f, v) in [("x", mid, x0 + 260.0), ("x", end, x0 + 420.0), ("y", mid, y0 + 160.0), ("y", end, y0), ("rotation", end, 270.0), ("alpha", end, 20.0)] {
+                    for (p, f, v) in [
+                        ("x", mid, x0 + 260.0),
+                        ("x", end, x0 + 420.0),
+                        ("y", mid, y0 + 160.0),
+                        ("y", end, y0),
+                        ("rotation", end, 270.0),
+                        ("alpha", end, 20.0),
+                    ] {
                         self.run("motion.set_key", json!({"property": p, "frame": f, "value": v}));
                     }
                     self.run("motion.set_ease", json!({"property": "x", "frame": 1, "easing": "CubicOut"}));
@@ -3575,7 +4081,13 @@ impl App {
                 // frame picked on the lane and dragged three frames later, mid-drag.
                 self.open_panel(Some("motion"));
                 let Some((start, mid)) = self.s.active_layer().and_then(|l| l.keyframes.first()).map(|k| (k.start, k.duration / 2)) else { return };
-                let keys: Vec<(anicraft_engine::doc::Property, u32)> = self.s.active_layer().and_then(|l| l.keyframes.first()).and_then(|k| k.motion.as_ref()).map(|m| m.tracks.iter().filter(|t| t.key_at(mid).is_some()).map(|t| (t.property, mid)).collect()).unwrap_or_default();
+                let keys: Vec<(anicraft_engine::doc::Property, u32)> = self
+                    .s
+                    .active_layer()
+                    .and_then(|l| l.keyframes.first())
+                    .and_then(|k| k.motion.as_ref())
+                    .map(|m| m.tracks.iter().filter(|t| t.key_at(mid).is_some()).map(|t| (t.property, mid)).collect())
+                    .unwrap_or_default();
                 self.me_sel = keys;
                 self.me_sel_at = (self.s.layer.0, start);
                 let by = motion_editor::retime(self, start, 3).unwrap_or(0);
@@ -3596,7 +4108,14 @@ impl App {
                 if self.run("timeline.create_motion_tween", json!({"frame": 0})).is_some() {
                     let frames = self.s.active_layer().and_then(|l| l.keyframes.first()).map_or(24, |k| k.duration);
                     let (mid, end) = (frames / 2, frames.saturating_sub(1));
-                    for (p, f, v) in [("filter.0.blur_x", mid, 24.0), ("filter.0.blur_x", end, 0.0), ("filter.0.blur_y", mid, 8.0), ("filter.0.blur_y", end, 0.0), ("filter.1.strength", mid, 260.0), ("filter.1.strength", end, 100.0)] {
+                    for (p, f, v) in [
+                        ("filter.0.blur_x", mid, 24.0),
+                        ("filter.0.blur_x", end, 0.0),
+                        ("filter.0.blur_y", mid, 8.0),
+                        ("filter.0.blur_y", end, 0.0),
+                        ("filter.1.strength", mid, 260.0),
+                        ("filter.1.strength", end, 100.0),
+                    ] {
                         self.run("motion.set_key", json!({"property": p, "frame": f, "value": v}));
                     }
                     self.run("motion.set_ease", json!({"property": "filter.0.blur_x", "frame": 1, "easing": "CubicOut"}));
@@ -3619,7 +4138,10 @@ impl App {
                 self.run("timeline.goto", json!({"frame": 0}));
                 self.run("edit.select_all", json!({}));
                 self.run("symbol.set_kind", json!({"kind": "movie_clip"}));
-                self.run("element.set_filters", json!({"filters": [{"type": "glow", "color": "#ffd54a", "blur_x": 18, "blur_y": 18, "strength": 2, "quality": 2}]}));
+                self.run(
+                    "element.set_filters",
+                    json!({"filters": [{"type": "glow", "color": "#ffd54a", "blur_x": 18, "blur_y": 18, "strength": 2, "quality": 2}]}),
+                );
                 if self.run("timeline.create_motion_tween", json!({"frame": 0})).is_some() {
                     let frames = self.s.active_layer().and_then(|l| l.keyframes.first()).map_or(24, |k| k.duration);
                     let (mid, end) = (frames / 2, frames.saturating_sub(1));
@@ -3645,7 +4167,13 @@ impl App {
                 // A dynamic text field with a drop shadow and a glow switched off, selected:
                 // Properties › Filters lists them on text as on a movie clip (ADR 0099), and the
                 // stage draws the field (box, border and text) through them.
-                if self.run("text.create", json!({"text": "Score 0042", "type": "dynamic", "x": 760, "y": 520, "size": 64, "bold": true, "color": "#1b2a4a"})).is_some() {
+                if self
+                    .run(
+                        "text.create",
+                        json!({"text": "Score 0042", "type": "dynamic", "x": 760, "y": 520, "size": 64, "bold": true, "color": "#1b2a4a"}),
+                    )
+                    .is_some()
+                {
                     self.run("text.field", json!({"border": true, "background": true, "background_color": "#fff6d8"}));
                     self.run("instance.set_name", json!({"name": "score_txt"}));
                     self.run(
@@ -3655,7 +4183,8 @@ impl App {
                             {"type": "glow", "blur_x": 8, "blur_y": 8, "color": "#ff3ea5", "enabled": false},
                         ]}),
                     );
-                    for p in [crate::dock::Panel::Align, crate::dock::Panel::Library, crate::dock::Panel::MovieExplorer, crate::dock::Panel::History] {
+                    for p in [crate::dock::Panel::Align, crate::dock::Panel::Library, crate::dock::Panel::MovieExplorer, crate::dock::Panel::History]
+                    {
                         self.dock.close(p);
                     }
                     self.s.mark_saved();
@@ -3665,7 +4194,9 @@ impl App {
                 // A motion span stretched by its end (ADR 0083): `motionspan`'s tween made half
                 // as long again, its keys in proportion, and its end being dragged further.
                 self.open_panel(Some("motionspan"));
-                let Some((lid, start, frames)) = self.s.active_layer().and_then(|l| l.keyframes.first().map(|k| (l.id, k.start, k.duration))) else { return };
+                let Some((lid, start, frames)) = self.s.active_layer().and_then(|l| l.keyframes.first().map(|k| (l.id, k.start, k.duration))) else {
+                    return;
+                };
                 let longer = frames + frames / 2;
                 self.run("timeline.resize_span", json!({"layer": lid.0, "frame": start, "frames": longer}));
                 self.s.mark_saved();
@@ -3692,7 +4223,21 @@ impl App {
                     let info = self.run("motion.info", json!({"frame": 0}));
                     let at = |k: &str| info.as_ref().and_then(|v| v["values"][k].as_f64()).unwrap_or(0.0);
                     let (x, y) = (at("x"), at("y"));
-                    let d = format!("M{x} {y} C{} {} {} {} {} {} C{} {} {} {} {} {}", x + 70.0, y - 150.0, x + 170.0, y - 150.0, x + 230.0, y - 20.0, x + 290.0, y + 110.0, x + 380.0, y + 130.0, x + 430.0, y + 10.0);
+                    let d = format!(
+                        "M{x} {y} C{} {} {} {} {} {} C{} {} {} {} {} {}",
+                        x + 70.0,
+                        y - 150.0,
+                        x + 170.0,
+                        y - 150.0,
+                        x + 230.0,
+                        y - 20.0,
+                        x + 290.0,
+                        y + 110.0,
+                        x + 380.0,
+                        y + 130.0,
+                        x + 430.0,
+                        y + 10.0
+                    );
                     self.run("motion.set_path", json!({"d": d}));
                     self.run("motion.orient", json!({"orient": true}));
                     self.s.mark_saved();
@@ -3741,7 +4286,11 @@ impl App {
                 // the star to twice its width half way; its height isn't keyed and follows.
                 // The Motion Editor shows the derived Scale Y curve.
                 self.run("layer.select", json!({"index": 1}));
-                if let Some(target) = self.run("timeline.create_motion_tween", json!({"frame": 0})).and_then(|_| self.run("motion.info", json!({"frame": 0}))).and_then(|v| v["target"].as_u64()) {
+                if let Some(target) = self
+                    .run("timeline.create_motion_tween", json!({"frame": 0}))
+                    .and_then(|_| self.run("motion.info", json!({"frame": 0})))
+                    .and_then(|v| v["target"].as_u64())
+                {
                     self.run("timeline.set_keep_area", json!({"keep_area": true}));
                     self.run("timeline.goto", json!({"frame": 24}));
                     self.run("element.select", json!({"ids": [target]}));
@@ -3760,7 +4309,11 @@ impl App {
                 // the segment as it was still in view.
                 self.tool = Tool::Pen;
                 self.s.style.object_drawing = true;
-                if let Some(id) = self.run("draw.path", json!({"d": "M120 260 C160 180 240 180 280 260 L360 260", "object": true, "fill": null})).and_then(|_| self.s.selection.ids().next()).map(|id| id.0) {
+                if let Some(id) = self
+                    .run("draw.path", json!({"d": "M120 260 C160 180 240 180 280 260 L360 260", "object": true, "fill": null}))
+                    .and_then(|_| self.s.selection.ids().next())
+                    .map(|id| id.0)
+                {
                     self.s.mark_saved();
                     let v = |x: f32, y: f32| anicraft_engine::geom::Vec2::new(x, y);
                     let was = [v(440.0, 200.0), v(400.0, 190.0), v(480.0, 210.0)];
@@ -3791,7 +4344,18 @@ impl App {
     }
 
     pub(crate) fn document_modal_open(&self) -> bool {
-        self.prompt.is_some() || self.convert.is_some() || self.new_symbol.is_some() || self.shape_dialog.is_some() || self.trace.is_some() || self.doc_settings.is_some() || self.audio_keys.is_some() || self.confirm.is_some() || self.tabs.asking() || self.plugin_dialog.is_some() || self.templates.save.is_some() || self.video_import.is_some()
+        self.prompt.is_some()
+            || self.convert.is_some()
+            || self.new_symbol.is_some()
+            || self.shape_dialog.is_some()
+            || self.trace.is_some()
+            || self.doc_settings.is_some()
+            || self.audio_keys.is_some()
+            || self.confirm.is_some()
+            || self.tabs.asking()
+            || self.plugin_dialog.is_some()
+            || self.templates.save.is_some()
+            || self.video_import.is_some()
     }
 
     /// The single entry point for user-initiated commands: asks first when the engine says the
@@ -3868,7 +4432,12 @@ impl App {
             self.library_sel = crate::library::first_item(&self.s.doc);
             self.decode_sounds();
             self.recovery.restored(&session);
-            let name = self.s.path.as_deref().and_then(std::path::Path::file_name).map_or_else(|| tr!("Untitled").to_string(), |n| n.to_string_lossy().into_owned());
+            let name = self
+                .s
+                .path
+                .as_deref()
+                .and_then(std::path::Path::file_name)
+                .map_or_else(|| tr!("Untitled").to_string(), |n| n.to_string_lossy().into_owned());
             self.status_ok(tr!("Restored “{name}”. It isn't saved yet: Save to keep it.", name = name));
             return Some(v);
         }
@@ -3933,11 +4502,21 @@ impl App {
             "data.import_table" => crate::data_ui::imported(self, v),
             "data.unbind" => {
                 let n = v["removed"].as_u64().unwrap_or(0);
-                self.status_ok(trn!("Removed {n} data binding. {undo} to undo.", "Removed {n} data bindings. {undo} to undo.", n, undo = self.undo_key()));
+                self.status_ok(trn!(
+                    "Removed {n} data binding. {undo} to undo.",
+                    "Removed {n} data bindings. {undo} to undo.",
+                    n,
+                    undo = self.undo_key()
+                ));
             }
             "data.bake" => {
                 let n = v["keys"].as_u64().unwrap_or(0);
-                self.status_ok(trn!("Baked the data into {n} new keyframe. {undo} to undo.", "Baked the data into {n} new keyframes. {undo} to undo.", n, undo = self.undo_key()));
+                self.status_ok(trn!(
+                    "Baked the data into {n} new keyframe. {undo} to undo.",
+                    "Baked the data into {n} new keyframes. {undo} to undo.",
+                    n,
+                    undo = self.undo_key()
+                ));
             }
             "file.import" | "file.import_to_library" if v.get("sound").is_some() => {
                 let id = anicraft_engine::doc::SoundId(v["sound"].as_u64().unwrap_or(0));
@@ -3945,7 +4524,13 @@ impl App {
                 let name = v["name"].as_str().unwrap_or("");
                 let secs = format!("{:.2}", v["seconds"].as_f64().unwrap_or(0.0));
                 self.status_ok(if v.get("layer").is_some() {
-                    tr!("{name} ({secs} s) is on a new layer from frame {frame}. Set its sync in Properties. {undo} to undo.", name = name, secs = secs, frame = self.s.frame + 1, undo = self.undo_key())
+                    tr!(
+                        "{name} ({secs} s) is on a new layer from frame {frame}. Set its sync in Properties. {undo} to undo.",
+                        name = name,
+                        secs = secs,
+                        frame = self.s.frame + 1,
+                        undo = self.undo_key()
+                    )
                 } else {
                     tr!("{name} ({secs} s) is in the Library. Select a keyframe and pick it under Sound in Properties.", name = name, secs = secs)
                 });
@@ -3953,21 +4538,34 @@ impl App {
             "file.import_to_library" if v.get("symbol").is_some() => {
                 // A drawing: a graphic symbol (ADR 0065), the Library's current item.
                 self.library_sel = v["symbol"].as_u64().map(|id| LibraryItem::Symbol(anicraft_engine::doc::SymbolId(id)));
-                self.status_ok(tr!("Added the graphic symbol “{name}” to the Library. Drag it to the stage to place it.", name = v["name"].as_str().unwrap_or("")));
+                self.status_ok(tr!(
+                    "Added the graphic symbol “{name}” to the Library. Drag it to the stage to place it.",
+                    name = v["name"].as_str().unwrap_or("")
+                ));
             }
             "file.import_to_library" => self.status_ok(tr!("Image added to the Library")),
             "file.save_as_template" | "file.delete_template" => crate::templates::announce(self, id, v),
             "file.export_audio" => {
                 let n = v["sounds"].as_u64().unwrap_or(0);
                 let (path, secs) = (v["written"].as_str().unwrap_or(""), format!("{:.2}", v["seconds"].as_f64().unwrap_or(0.0)));
-                self.status_ok(if n == 0 { tr!("Exported {path} ({secs} s). No sounds play in that range, so the file is silent.", path = path, secs = secs) } else { tr!("Exported {path} ({secs} s).", path = path, secs = secs) });
+                self.status_ok(if n == 0 {
+                    tr!("Exported {path} ({secs} s). No sounds play in that range, so the file is silent.", path = path, secs = secs)
+                } else {
+                    tr!("Exported {path} ({secs} s).", path = path, secs = secs)
+                });
             }
             "sound.delete" => self.status_ok(tr!("Deleted sound — {undo} to undo", undo = self.undo_key())),
             "find.replace" => {
                 let n = v["replaced"].as_u64().unwrap_or(0);
                 let skipped = v["skipped"].as_u64().unwrap_or(0);
                 self.status_ok(if skipped > 0 {
-                    trn!("Replaced {n} place, left {skipped} as it was — {undo} to undo", "Replaced {n} places, left {skipped} as they were — {undo} to undo", n, skipped = skipped, undo = self.undo_key())
+                    trn!(
+                        "Replaced {n} place, left {skipped} as it was — {undo} to undo",
+                        "Replaced {n} places, left {skipped} as they were — {undo} to undo",
+                        n,
+                        skipped = skipped,
+                        undo = self.undo_key()
+                    )
                 } else {
                     trn!("Replaced {n} place — {undo} to undo", "Replaced {n} places — {undo} to undo", n, undo = self.undo_key())
                 });
@@ -3979,11 +4577,28 @@ impl App {
                 let mut said = if v["mode"] == "reference" {
                     // The pictures come from the file as the playhead moves.
                     self.video.retry();
-                    trn!("The video is on a locked guide layer under the layer you are on, for {n} frame. Draw on the layers above it; it is never exported. {undo} to undo.", "The video is on a locked guide layer under the layer you are on, for {n} frames. Draw on the layers above it; it is never exported. {undo} to undo.", n, undo = undo)
+                    trn!(
+                        "The video is on a locked guide layer under the layer you are on, for {n} frame. Draw on the layers above it; it is never exported. {undo} to undo.",
+                        "The video is on a locked guide layer under the layer you are on, for {n} frames. Draw on the layers above it; it is never exported. {undo} to undo.",
+                        n,
+                        undo = undo
+                    )
                 } else if v["sound"].is_null() {
-                    trn!("{n} video frame is on a new layer from frame {from}. {undo} to undo.", "{n} video frames are on a new layer from frame {from}. {undo} to undo.", n, from = from, undo = undo)
+                    trn!(
+                        "{n} video frame is on a new layer from frame {from}. {undo} to undo.",
+                        "{n} video frames are on a new layer from frame {from}. {undo} to undo.",
+                        n,
+                        from = from,
+                        undo = undo
+                    )
                 } else {
-                    trn!("{n} video frame is on a new layer from frame {from}, with its sound on the layer below. {undo} to undo.", "{n} video frames are on a new layer from frame {from}, with their sound on the layer below. {undo} to undo.", n, from = from, undo = undo)
+                    trn!(
+                        "{n} video frame is on a new layer from frame {from}, with its sound on the layer below. {undo} to undo.",
+                        "{n} video frames are on a new layer from frame {from}, with their sound on the layer below. {undo} to undo.",
+                        n,
+                        from = from,
+                        undo = undo
+                    )
                 };
                 if v["truncated"] == true {
                     said.push(' ');
@@ -3999,7 +4614,11 @@ impl App {
                 // Another file (or the same one, back): its pictures are read afresh.
                 self.video.retry();
                 self.video_failed = None;
-                self.status_ok(if v["video"].is_null() { tr!("Removed the reference video — {undo} to undo", undo = self.undo_key()) } else { tr!("The reference video is relinked — {undo} to undo", undo = self.undo_key()) });
+                self.status_ok(if v["video"].is_null() {
+                    tr!("Removed the reference video — {undo} to undo", undo = self.undo_key())
+                } else {
+                    tr!("The reference video is relinked — {undo} to undo", undo = self.undo_key())
+                });
             }
             "file.import" => {
                 if let Some(b) = self.s.doc.bitmaps.last().filter(|b| v["bitmap"].as_u64() == Some(b.id.0)) {
@@ -4011,8 +4630,19 @@ impl App {
                 // A drawing with clip paths or masks comes in as a folder of layers (ADR 0021).
                 let placed = match (v["layers"].as_u64().unwrap_or(1), v["masks"].as_u64().unwrap_or(0)) {
                     (0 | 1, _) => trn!("{n} element on a new layer.", "{n} elements on a new layer.", n),
-                    (l, 1) => trn!("{n} element in a new folder of {layers} layers with a mask.", "{n} elements in a new folder of {layers} layers with a mask.", n, layers = l),
-                    (l, m) => trn!("{n} element in a new folder of {layers} layers with {masks} masks.", "{n} elements in a new folder of {layers} layers with {masks} masks.", n, layers = l, masks = m),
+                    (l, 1) => trn!(
+                        "{n} element in a new folder of {layers} layers with a mask.",
+                        "{n} elements in a new folder of {layers} layers with a mask.",
+                        n,
+                        layers = l
+                    ),
+                    (l, m) => trn!(
+                        "{n} element in a new folder of {layers} layers with {masks} masks.",
+                        "{n} elements in a new folder of {layers} layers with {masks} masks.",
+                        n,
+                        layers = l,
+                        masks = m
+                    ),
                 };
                 // Three sentences: what came in, the importer's report, how to undo.
                 self.status_ok(format!("{placed} {report} {undo}"));
@@ -4030,7 +4660,13 @@ impl App {
                 // The exporter's report, when there is one, is a sentence of its own after.
                 let report = v["report"].as_str().filter(|r| !r.is_empty()).map(|r| format!(" {r}")).unwrap_or_default();
                 let kb = v["bytes"].as_u64().unwrap_or(0).div_ceil(1024);
-                let done = trn!("Exported {path} ({n} frame, {kb} KB): open it in a web browser.", "Exported {path} ({n} frames, {kb} KB): open it in a web browser.", v["frames"].as_u64().unwrap_or(0), path = v["written"].as_str().unwrap_or(""), kb = kb);
+                let done = trn!(
+                    "Exported {path} ({n} frame, {kb} KB): open it in a web browser.",
+                    "Exported {path} ({n} frames, {kb} KB): open it in a web browser.",
+                    v["frames"].as_u64().unwrap_or(0),
+                    path = v["written"].as_str().unwrap_or(""),
+                    kb = kb
+                );
                 self.status_ok(format!("{done}{report}"));
             }
             "file.export_apng" | "file.export_webp" => {
@@ -4040,35 +4676,71 @@ impl App {
                 let stored = v["stored_frames"].as_u64().unwrap_or(n);
                 let path = v["written"].as_str().unwrap_or("");
                 let done = trn!("Exported {path} ({n} frame, {kb} KB).", "Exported {path} ({n} frames, {kb} KB).", n, path = path, kb = kb);
-                let held = if stored < n { format!(" {}", tr!("Frames that repeat the one before are stored once, shown longer.")) } else { String::new() };
+                let held =
+                    if stored < n { format!(" {}", tr!("Frames that repeat the one before are stored once, shown longer.")) } else { String::new() };
                 self.status_ok(format!("{done}{held}"));
             }
             "file.export_lottie" => {
                 let report = v["report"].as_str().filter(|r| !r.is_empty()).map(|r| format!(" {r}")).unwrap_or_default();
-                let done = trn!("Exported {path} ({n} frame, {layers} layers).", "Exported {path} ({n} frames, {layers} layers).", v["frames"].as_u64().unwrap_or(0), path = v["written"].as_str().unwrap_or(""), layers = v["layers"]);
+                let done = trn!(
+                    "Exported {path} ({n} frame, {layers} layers).",
+                    "Exported {path} ({n} frames, {layers} layers).",
+                    v["frames"].as_u64().unwrap_or(0),
+                    path = v["written"].as_str().unwrap_or(""),
+                    layers = v["layers"]
+                );
                 self.status_ok(format!("{done}{report}"));
             }
             // In a browser a sequence's frames arrive as one archive named after the folder.
-            "file.export_png_sequence" | "file.export_svg_sequence" if self.web_archive.is_some() => self.status_ok(tr!("Exported {path} to your downloads", path = self.web_archive.as_deref().unwrap_or(""))),
-            "file.export_png" | "file.export_png_sequence" | "file.export_svg_sequence" | "file.export_gif" | "file.export_svg" | "file.export_video" => self.status_ok(tr!("Exported {path}", path = v.get("written").or_else(|| v.get("dir")).and_then(Value::as_str).unwrap_or(""))),
+            "file.export_png_sequence" | "file.export_svg_sequence" if self.web_archive.is_some() => {
+                self.status_ok(tr!("Exported {path} to your downloads", path = self.web_archive.as_deref().unwrap_or("")))
+            }
+            "file.export_png"
+            | "file.export_png_sequence"
+            | "file.export_svg_sequence"
+            | "file.export_gif"
+            | "file.export_svg"
+            | "file.export_video" => {
+                self.status_ok(tr!("Exported {path}", path = v.get("written").or_else(|| v.get("dir")).and_then(Value::as_str).unwrap_or("")))
+            }
             // Undo labels are the engine's English, translated when a catalog has them.
             "edit.undo" => self.status_ok(tr!("Undid {action}", action = crate::i18n::t_dyn(v["undone"].as_str().unwrap_or("")))),
             "edit.redo" => self.status_ok(tr!("Redid {action}", action = crate::i18n::t_dyn(v["redone"].as_str().unwrap_or("")))),
-            "edit.delete" => self.status_ok(trn!("Deleted {n} element — {undo} to undo", "Deleted {n} elements — {undo} to undo", selected, undo = self.undo_key())),
+            "edit.delete" => self.status_ok(trn!(
+                "Deleted {n} element — {undo} to undo",
+                "Deleted {n} elements — {undo} to undo",
+                selected,
+                undo = self.undo_key()
+            )),
             "layer.delete" => match v["deleted_layers"].as_array().map(Vec::len) {
-                Some(n) => self.status_ok(trn!("Deleted {n} layer — {undo} to undo", "Deleted {n} layers — {undo} to undo", n, undo = self.undo_key())),
+                Some(n) => {
+                    self.status_ok(trn!("Deleted {n} layer — {undo} to undo", "Deleted {n} layers — {undo} to undo", n, undo = self.undo_key()))
+                }
                 None => self.status_ok(tr!("Deleted layer — {undo} to undo", undo = self.undo_key())),
             },
             "layer.new_folder" => {
                 if let Some(n) = v["wrapped"].as_u64() {
-                    self.status_ok(trn!("Put {n} layer in a new folder — {undo} to undo", "Put {n} layers in a new folder — {undo} to undo", n, undo = self.undo_key()));
+                    self.status_ok(trn!(
+                        "Put {n} layer in a new folder — {undo} to undo",
+                        "Put {n} layers in a new folder — {undo} to undo",
+                        n,
+                        undo = self.undo_key()
+                    ));
                 }
             }
             // A new mask is locked, as Animate leaves it (#429): say how to get at its shape.
-            "layer.toggle_mask" if v["type"] == "mask" && v["locked"] == true => self.status_ok(tr!("Mask made and locked. Unlock the mask layer to see its edge and reshape it.")),
+            "layer.toggle_mask" if v["type"] == "mask" && v["locked"] == true => {
+                self.status_ok(tr!("Mask made and locked. Unlock the mask layer to see its edge and reshape it."))
+            }
             "draw.erase_all" => {
                 let n = v["erased"].as_u64().unwrap_or(0);
-                self.status_ok(trn!("Erased everything at frame {frame} ({n} element). {undo} to undo.", "Erased everything at frame {frame} ({n} elements). {undo} to undo.", n, frame = self.s.frame + 1, undo = self.undo_key()));
+                self.status_ok(trn!(
+                    "Erased everything at frame {frame} ({n} element). {undo} to undo.",
+                    "Erased everything at frame {frame} ({n} elements). {undo} to undo.",
+                    n,
+                    frame = self.s.frame + 1,
+                    undo = self.undo_key()
+                ));
             }
             "scene.delete" => {
                 self.frame_sel = None;
@@ -4085,7 +4757,11 @@ impl App {
             }
             "timeline.clear_keyframe" => {
                 let n = v["cleared"].as_u64().unwrap_or(1);
-                self.status_ok(if n == 1 { tr!("Cleared keyframe — {undo} to undo", undo = self.undo_key()).to_string() } else { trn!("Cleared {n} keyframe — {undo} to undo", "Cleared {n} keyframes — {undo} to undo", n, undo = self.undo_key()) });
+                self.status_ok(if n == 1 {
+                    tr!("Cleared keyframe — {undo} to undo", undo = self.undo_key()).to_string()
+                } else {
+                    trn!("Cleared {n} keyframe — {undo} to undo", "Cleared {n} keyframes — {undo} to undo", n, undo = self.undo_key())
+                });
             }
             "timeline.copy_frames" | "timeline.cut_frames" | "timeline.paste_frames" => {
                 let n = v["copied"].as_u64().or_else(|| v["cut"].as_u64()).or_else(|| v["pasted"].as_u64()).unwrap_or(0);
@@ -4101,11 +4777,21 @@ impl App {
             }
             "timeline.convert_to_frame_by_frame" => {
                 let n = v["keyframes"].as_u64().unwrap_or(0);
-                self.status_ok(trn!("Converted the tween to {n} keyframe — {undo} to undo", "Converted the tween to {n} keyframes — {undo} to undo", n, undo = self.undo_key()));
+                self.status_ok(trn!(
+                    "Converted the tween to {n} keyframe — {undo} to undo",
+                    "Converted the tween to {n} keyframes — {undo} to undo",
+                    n,
+                    undo = self.undo_key()
+                ));
             }
             "modify.distribute_to_keyframes" => {
                 let n = v["keyframes"].as_array().map_or(0, Vec::len) as u64;
-                self.status_ok(trn!("Distributed to {n} keyframe — {undo} to undo", "Distributed to {n} keyframes — {undo} to undo", n, undo = self.undo_key()));
+                self.status_ok(trn!(
+                    "Distributed to {n} keyframe — {undo} to undo",
+                    "Distributed to {n} keyframes — {undo} to undo",
+                    n,
+                    undo = self.undo_key()
+                ));
             }
             "modify.layers_to_symbol" => {
                 let name = v["name"].as_str().unwrap_or_default();
@@ -4114,11 +4800,23 @@ impl App {
             "modify.break_apart_to_layers" => {
                 let n = v["layers"].as_array().map_or(0, Vec::len) as u64;
                 // What layers can't carry is said (the instance's filters, its blend mode, …).
-                let left: Vec<String> = v["left_out"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| crate::i18n::t_dyn(x).to_string()).collect()).unwrap_or_default();
+                let left: Vec<String> = v["left_out"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| crate::i18n::t_dyn(x).to_string()).collect())
+                    .unwrap_or_default();
                 if left.is_empty() {
-                    self.status_ok(trn!("The symbol is now {n} layer in a folder — {undo} to undo", "The symbol is now {n} layers in a folder — {undo} to undo", n, undo = self.undo_key()));
+                    self.status_ok(trn!(
+                        "The symbol is now {n} layer in a folder — {undo} to undo",
+                        "The symbol is now {n} layers in a folder — {undo} to undo",
+                        n,
+                        undo = self.undo_key()
+                    ));
                 } else {
-                    self.status_err(tr!("The symbol is now layers, without: {what} — {undo} to undo", what = left.join("; "), undo = self.undo_key()));
+                    self.status_err(tr!(
+                        "The symbol is now layers, without: {what} — {undo} to undo",
+                        what = left.join("; "),
+                        undo = self.undo_key()
+                    ));
                 }
             }
             "sound.split" => {
@@ -4140,11 +4838,20 @@ impl App {
                     })
                     .map(crate::panels::symbol_kind_label)
                     .unwrap_or("");
-                self.status_ok(tr!("Converted to {kind} “{name}” and created a motion tween — {undo} to undo", kind = kind, name = name, undo = self.undo_key()));
+                self.status_ok(tr!(
+                    "Converted to {kind} “{name}” and created a motion tween — {undo} to undo",
+                    kind = kind,
+                    name = name,
+                    undo = self.undo_key()
+                ));
             }
             "timeline.remove_frame" => {
                 let n = v["removed"].as_u64().unwrap_or(1);
-                self.status_ok(if n == 1 { tr!("Removed frame — {undo} to undo", undo = self.undo_key()).to_string() } else { trn!("Removed {n} frame — {undo} to undo", "Removed {n} frames — {undo} to undo", n, undo = self.undo_key()) });
+                self.status_ok(if n == 1 {
+                    tr!("Removed frame — {undo} to undo", undo = self.undo_key()).to_string()
+                } else {
+                    trn!("Removed {n} frame — {undo} to undo", "Removed {n} frames — {undo} to undo", n, undo = self.undo_key())
+                });
             }
             _ => {}
         }
@@ -4185,7 +4892,11 @@ impl App {
             }
             self.recovery.show = !self.recovery.found.is_empty();
             if !self.recovery.show {
-                self.status_ok(if self.recovery.active() { tr!("No autosaved work to recover") } else { tr!("Autosave is off on this system, so there is nothing to recover") });
+                self.status_ok(if self.recovery.active() {
+                    tr!("No autosaved work to recover")
+                } else {
+                    tr!("Autosave is off on this system, so there is nothing to recover")
+                });
             }
             return;
         }
@@ -4374,7 +5085,9 @@ impl App {
             "file.save" if self.s.path.is_none() => Some((tr_noop!("Save document as"), "path", self.save_suggestion())),
             "file.save_as" => Some((tr_noop!("Save document as"), "path", self.save_suggestion())),
             "layer.rename" => Some((tr_noop!("Rename layer"), "name", self.s.active_layer().map_or_else(String::new, |l| l.name.clone()))),
-            "scene.rename" => Some((tr_noop!("Rename scene"), "name", self.s.doc.scenes.get(self.s.scene).map_or_else(String::new, |s| s.name.clone()))),
+            "scene.rename" => {
+                Some((tr_noop!("Rename scene"), "name", self.s.doc.scenes.get(self.s.scene).map_or_else(String::new, |s| s.name.clone())))
+            }
             "file.export_png" => Some((tr_noop!("Export frame as PNG"), "path", format!("frame_{:04}.png", self.s.frame + 1))),
             "file.export_png_sequence" => Some((tr_noop!("Export PNG sequence to folder"), "dir", "frames".to_string())),
             "file.export_svg_sequence" => Some((tr_noop!("Export SVG sequence to folder"), "dir", "frames".to_string())),
@@ -4387,11 +5100,19 @@ impl App {
             "file.export_lottie" => Some((tr_noop!("Export Lottie animation (JSON, for web and apps)"), "path", "animation.json".to_string())),
             "file.export_html" => Some((tr_noop!("Export HTML canvas (one web page)"), "path", "movie.html".to_string())),
             "file.export_audio" => Some((tr_noop!("Export audio (the movie's soundtrack as a WAV)"), "path", "soundtrack.wav".to_string())),
-            "file.import_to_library" => Some((tr_noop!("Import to library (WAV, OGG or MP3 sound; PNG, JPEG, BMP, WebP or GIF image)"), "path", "sound.wav".to_string())),
-            "file.import" => Some((tr_noop!("Import to stage (SVG, PNG, JPEG, BMP, WebP, GIF or PSD; WAV, OGG or MP3 onto a new layer)"), "path", "drawing.svg".to_string())),
+            "file.import_to_library" => {
+                Some((tr_noop!("Import to library (WAV, OGG or MP3 sound; PNG, JPEG, BMP, WebP or GIF image)"), "path", "sound.wav".to_string()))
+            }
+            "file.import" => Some((
+                tr_noop!("Import to stage (SVG, PNG, JPEG, BMP, WebP, GIF or PSD; WAV, OGG or MP3 onto a new layer)"),
+                "path",
+                "drawing.svg".to_string(),
+            )),
             // A video, read by the ffmpeg on this computer (ADR 0116); or another file for the
             // active layer's reference video.
-            "file.import_video" => Some((tr_noop!("Import video (frames in the document, or a reference layer for tracing)"), "path", "video.mp4".to_string())),
+            "file.import_video" => {
+                Some((tr_noop!("Import video (frames in the document, or a reference layer for tracing)"), "path", "video.mp4".to_string()))
+            }
             "layer.set_video" => Some((tr_noop!("Relink the reference video (choose the video file)"), "path", "video.mp4".to_string())),
             "plugin.install" => Some((tr_noop!("Install plug-in (.wasm file)"), "path", "plugin.wasm".to_string())),
             // Saved commands (ADR 0097): run a file, or copy one into your commands.
@@ -4411,7 +5132,22 @@ impl App {
             _ => None,
         };
         if let Some((title, key, text)) = prompt {
-            let is_file = matches!(key, "path" | "dir") && (id.starts_with("file.") || matches!(id, "layer.set_video" | "plugin.install" | "macro.run" | "macro.import" | "brush.preset_export" | "brush.preset_import" | "filter.preset_export" | "filter.preset_import" | "swatch.export" | "swatch.import" | "data.import_table"));
+            let is_file = matches!(key, "path" | "dir")
+                && (id.starts_with("file.")
+                    || matches!(
+                        id,
+                        "layer.set_video"
+                            | "plugin.install"
+                            | "macro.run"
+                            | "macro.import"
+                            | "brush.preset_export"
+                            | "brush.preset_import"
+                            | "filter.preset_export"
+                            | "filter.preset_import"
+                            | "swatch.export"
+                            | "swatch.import"
+                            | "data.import_table"
+                    ));
             if is_file && platform::WEB && platform::reads_file(id) {
                 // The browser's file picker (ADR 0036). The file arrives on a later frame
                 // (`open_picked`); a save or export asks for the download's name below.
@@ -4507,7 +5243,12 @@ impl App {
         }
         let c = self.view_center_stage();
         if self.run("file.drop", json!({"paths": [path.display().to_string()], "to": "stage", "x": c.x, "y": c.y})).is_some() {
-            self.status_ok(tr!("Pasted the copied picture ({w} × {h} px) — {undo} to undo", w = image.width, h = image.height, undo = self.undo_key()));
+            self.status_ok(tr!(
+                "Pasted the copied picture ({w} × {h} px) — {undo} to undo",
+                w = image.width,
+                h = image.height,
+                undo = self.undo_key()
+            ));
         }
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
@@ -4676,7 +5417,11 @@ impl App {
                 }
                 let next = self.keymap.primary("view.next_panel").map(platform::shortcut_label).unwrap_or_default();
                 let panel = crate::i18n::t(region.label());
-                self.status_ok(if next.is_empty() { panel.to_string() } else { tr!("{panel} · {next} for the next panel", panel = panel, next = next) });
+                self.status_ok(if next.is_empty() {
+                    panel.to_string()
+                } else {
+                    tr!("{panel} · {next} for the next panel", panel = panel, next = next)
+                });
             }
             None => self.status_err(tr!("No panel to move to yet")),
         }
@@ -4727,13 +5472,24 @@ impl App {
         }
         // The next and the previous document (ADR 0112): Ctrl+Tab and Ctrl+Shift+Tab, with the
         // Control key on every system (⌘+Tab is the Mac's own), from anywhere.
-        let doc_step = ctx.input_mut(|i| if i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) { Some(false) } else if i.consume_key(Modifiers::CTRL, Key::Tab) { Some(true) } else { None });
+        let doc_step = ctx.input_mut(|i| {
+            if i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) {
+                Some(false)
+            } else if i.consume_key(Modifiers::CTRL, Key::Tab) {
+                Some(true)
+            } else {
+                None
+            }
+        });
         if let Some(forward) = doc_step {
             crate::tabs::step(self, forward);
         }
         // Moving between panels (Ctrl+F6) works from anywhere, a text field included.
         let panel_step = ctx.input_mut(|i| {
-            self.shortcuts.iter().filter(|(_, _, id)| matches!(*id, "view.next_panel" | "view.prev_panel")).find_map(|(m, k, id)| i.consume_key(*m, *k).then_some(*id == "view.next_panel"))
+            self.shortcuts
+                .iter()
+                .filter(|(_, _, id)| matches!(*id, "view.next_panel" | "view.prev_panel"))
+                .find_map(|(m, k, id)| i.consume_key(*m, *k).then_some(*id == "view.next_panel"))
         });
         if let Some(forward) = panel_step {
             self.focus_panel(ctx, forward);
@@ -4760,8 +5516,13 @@ impl App {
         if self.test_movie.is_some() && crate::test_movie::has_keys(ctx) {
             // (The view's own keys stay with the window: Ctrl+W there closes the movie, not the
             // document.)
-            let fire: Vec<&'static str> =
-                ctx.input_mut(|i| self.shortcuts.iter().filter(|(m, _, id)| (m.command || m.ctrl || m.alt) && !id.starts_with("view.") && !id.starts_with("tool.")).filter_map(|(m, k, id)| i.consume_key(*m, *k).then_some(*id)).collect());
+            let fire: Vec<&'static str> = ctx.input_mut(|i| {
+                self.shortcuts
+                    .iter()
+                    .filter(|(m, _, id)| (m.command || m.ctrl || m.alt) && !id.starts_with("view.") && !id.starts_with("tool."))
+                    .filter_map(|(m, k, id)| i.consume_key(*m, *k).then_some(*id))
+                    .collect()
+            });
             for id in fire {
                 self.invoke(id);
             }
@@ -4817,7 +5578,12 @@ impl App {
             }
             // Screen pixels, as in Animate: a press moves less the further you zoom in.
             let step = if i.modifiers.shift { 10.0 } else { 1.0 } / self.view.zoom.max(1e-3);
-            for (k, d) in [(Key::ArrowLeft, egui::vec2(-step, 0.0)), (Key::ArrowRight, egui::vec2(step, 0.0)), (Key::ArrowUp, egui::vec2(0.0, -step)), (Key::ArrowDown, egui::vec2(0.0, step))] {
+            for (k, d) in [
+                (Key::ArrowLeft, egui::vec2(-step, 0.0)),
+                (Key::ArrowRight, egui::vec2(step, 0.0)),
+                (Key::ArrowUp, egui::vec2(0.0, -step)),
+                (Key::ArrowDown, egui::vec2(0.0, step)),
+            ] {
                 if on_timeline && i.consume_key(Modifiers::NONE, k) {
                     match k {
                         Key::ArrowLeft => frame_step -= 1,
@@ -4967,26 +5733,31 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         let title = crate::i18n::t(p.title);
-        crate::windows::new(ctx, title).id(egui::Id::unique(("prompt", p.title))).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, -80.0]).show(ctx, |ui| {
-            ui.set_min_width(360.0);
-            let r = ui.add(egui::TextEdit::singleline(&mut p.text).desired_width(f32::INFINITY)).named(title);
-            if p.focus {
-                // What the prompt offers (a name to change) is selected: typing replaces it.
-                crate::theme::focus_selected(ui, &r, &p.text);
-                p.focus = false;
-            }
-            if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                submit = true;
-            }
-            ui.horizontal(|ui| {
-                if ui.button(tr!("OK")).clicked() {
+        crate::windows::new(ctx, title)
+            .id(egui::Id::unique(("prompt", p.title)))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, -80.0])
+            .show(ctx, |ui| {
+                ui.set_min_width(360.0);
+                let r = ui.add(egui::TextEdit::singleline(&mut p.text).desired_width(f32::INFINITY)).named(title);
+                if p.focus {
+                    // What the prompt offers (a name to change) is selected: typing replaces it.
+                    crate::theme::focus_selected(ui, &r, &p.text);
+                    p.focus = false;
+                }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     submit = true;
                 }
-                if ui.button(tr!("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    cancel = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button(tr!("OK")).clicked() {
+                        submit = true;
+                    }
+                    if ui.button(tr!("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        cancel = true;
+                    }
+                });
             });
-        });
         if submit {
             if let Some(p) = self.prompt.take() {
                 // Window › Workspace › Save Workspace… is the shell's (ADR 0075).
@@ -5006,22 +5777,29 @@ impl App {
         let mut open = self.show_about;
         let nightly = !crate::platform::stable_services_allowed();
         let title = if nightly { tr!("About AniCraft Nightly") } else { tr!("About AniCraft") };
-        let shown = crate::windows::new(ctx, title).id(egui::Id::unique("about_window")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.add(egui::Image::new((app_mark(ctx).id(), egui::vec2(64.0, 64.0))));
-            ui.heading(crate::platform::name());
-            if nightly {
-                ui.label(tr!("Version {version}", version = env!("ANICRAFT_BUILT_VERSION")));
-                let commit = env!("ANICRAFT_BUILD_SHA");
-                ui.label(tr!("Built from commit {commit}", commit = &commit[..12.min(commit.len())]));
-                ui.label(tr!("This preview build is managed by ArtCraft Launcher; its updates come from there."));
-            } else {
-                ui.label(tr!("Version {version} · {stage}", version = env!("ANICRAFT_BUILT_VERSION"), stage = crate::i18n::t(RELEASE_STAGE)));
-            }
-            ui.label(tr!("Open-source 2D vector animation studio, written in Rust."));
-            ui.label(trn!("{n} engine command — all available headless via anicraft-cli.", "{n} engine commands — all available headless via anicraft-cli.", commands().len()));
-            ui.colored_label(T.text_dim, "MIT OR Apache-2.0"); // i18n-exempt: licence identifiers
-            ui.label(theme::text(theme::Type::Caption, tr!("Typefaces: {fonts}", fonts = theme::font_summary())));
-        });
+        let shown = crate::windows::new(ctx, title).id(egui::Id::unique("about_window")).open(&mut open).collapsible(false).resizable(false).show(
+            ctx,
+            |ui| {
+                ui.add(egui::Image::new((app_mark(ctx).id(), egui::vec2(64.0, 64.0))));
+                ui.heading(crate::platform::name());
+                if nightly {
+                    ui.label(tr!("Version {version}", version = env!("ANICRAFT_BUILT_VERSION")));
+                    let commit = env!("ANICRAFT_BUILD_SHA");
+                    ui.label(tr!("Built from commit {commit}", commit = &commit[..12.min(commit.len())]));
+                    ui.label(tr!("This preview build is managed by ArtCraft Launcher; its updates come from there."));
+                } else {
+                    ui.label(tr!("Version {version} · {stage}", version = env!("ANICRAFT_BUILT_VERSION"), stage = crate::i18n::t(RELEASE_STAGE)));
+                }
+                ui.label(tr!("Open-source 2D vector animation studio, written in Rust."));
+                ui.label(trn!(
+                    "{n} engine command — all available headless via anicraft-cli.",
+                    "{n} engine commands — all available headless via anicraft-cli.",
+                    commands().len()
+                ));
+                ui.colored_label(T.text_dim, "MIT OR Apache-2.0"); // i18n-exempt: licence identifiers
+                ui.label(theme::text(theme::Type::Caption, tr!("Typefaces: {fonts}", fonts = theme::font_summary())));
+            },
+        );
         crate::a11y::name_title_bar(&shown, title);
         self.show_about = open;
     }
@@ -5045,26 +5823,35 @@ impl App {
             (tr!("Screenshots"), root.join("shots")),
         ];
         let mut opened: Option<Result<(), String>> = None;
-        let shown = crate::windows::new(ctx, tr!("Project Files")).id(egui::Id::unique("files_window")).open(&mut open).collapsible(false).resizable(false).default_width(620.0).show(ctx, |ui| {
-            ui.label(theme::text(theme::Type::Label, tr!("Where AniCraft's documents and files are on this computer")));
-            ui.add_space(4.0);
-            egui::Grid::new("files").num_columns(3).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
-                for (label, path) in &entries {
-                    ui.label(theme::text(theme::Type::Body, *label).strong());
-                    ui.label(theme::text(theme::Type::Path, path.display().to_string()).color(if path.exists() { T.text } else { T.text_faint }));
-                    if ui.add_enabled(path.exists(), egui::Button::new(tr!("Open"))).named(&tr!("Open {label}", label = label)).clicked() {
-                        opened = Some(open_in_system(path));
+        let shown = crate::windows::new(ctx, tr!("Project Files"))
+            .id(egui::Id::unique("files_window"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(620.0)
+            .show(ctx, |ui| {
+                ui.label(theme::text(theme::Type::Label, tr!("Where AniCraft's documents and files are on this computer")));
+                ui.add_space(4.0);
+                egui::Grid::new("files").num_columns(3).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
+                    for (label, path) in &entries {
+                        ui.label(theme::text(theme::Type::Body, *label).strong());
+                        ui.label(theme::text(theme::Type::Path, path.display().to_string()).color(if path.exists() { T.text } else { T.text_faint }));
+                        if ui.add_enabled(path.exists(), egui::Button::new(tr!("Open"))).named(&tr!("Open {label}", label = label)).clicked() {
+                            opened = Some(open_in_system(path));
+                        }
+                        ui.end_row();
                     }
+                    let doc = self.s.path.as_ref().map_or_else(|| tr!("not saved yet (File › Save)").to_string(), |p| p.display().to_string());
+                    ui.label(theme::text(theme::Type::Body, tr!("Current document")).strong());
+                    ui.label(theme::text(theme::Type::Path, doc));
                     ui.end_row();
-                }
-                let doc = self.s.path.as_ref().map_or_else(|| tr!("not saved yet (File › Save)").to_string(), |p| p.display().to_string());
-                ui.label(theme::text(theme::Type::Body, tr!("Current document")).strong());
-                ui.label(theme::text(theme::Type::Path, doc));
-                ui.end_row();
+                });
+                ui.add_space(4.0);
+                ui.label(theme::text(
+                    theme::Type::Caption,
+                    tr!("Saved documents and exports go where you type in the save box; a plain name lands in the folder AniCraft was started from."),
+                ));
             });
-            ui.add_space(4.0);
-            ui.label(theme::text(theme::Type::Caption, tr!("Saved documents and exports go where you type in the save box; a plain name lands in the folder AniCraft was started from.")));
-        });
         crate::a11y::name_title_bar(&shown, tr!("Project Files"));
         match opened {
             Some(Err(e)) => self.status_err(e),
@@ -5196,13 +5983,24 @@ impl eframe::App for App {
         match self.shot_step {
             1 | 2 => {
                 raw.events.push(egui::Event::PointerMoved(at));
-                raw.events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: self.shot_step == 1, modifiers: Modifiers::NONE });
+                raw.events.push(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed: self.shot_step == 1,
+                    modifiers: Modifiers::NONE,
+                });
             }
             3 => {}
             _ => {
                 let over = at - egui::vec2(0.0, 120.0);
                 raw.events.push(egui::Event::PointerMoved(over));
-                raw.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -2000.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+                raw.events.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -2000.0),
+                    modifiers: Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                });
                 self.shot_click.set(None);
                 self.shot_step = 0;
             }
@@ -5393,9 +6191,10 @@ impl App {
         self.scrub_sound();
         self.update_title(&ctx);
         if let Some(st) = &mut self.status
-            && st.at == 0.0 {
-                st.at = ctx.input(|i| i.time);
-            }
+            && st.at == 0.0
+        {
+            st.at = ctx.input(|i| i.time);
+        }
 
         let bar = |fill| egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(8, 2));
         crate::drop::begin_frame(self);
@@ -5436,7 +6235,10 @@ impl App {
     fn workspace(&mut self, ui: &mut egui::Ui) {
         let bar = |fill| egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(8, 2));
         // The open documents' tabs, above the edit bar of the one shown (ADR 0112).
-        egui::Panel::top("document_tabs").exact_size(crate::tabs::BAR_HEIGHT).frame(egui::Frame::NONE.fill(T.chrome)).show(ui, |ui| crate::tabs::bar(self, ui));
+        egui::Panel::top("document_tabs")
+            .exact_size(crate::tabs::BAR_HEIGHT)
+            .frame(egui::Frame::NONE.fill(T.chrome))
+            .show(ui, |ui| crate::tabs::bar(self, ui));
         // A tab opened here may last have been shown on a display with a different scale.
         self.view.sync_display_scale(ui.ctx().pixels_per_point());
         egui::Panel::top("edit_bar").exact_size(theme::TARGET + 8.0).frame(bar(T.panel)).show(ui, |ui| {
@@ -5492,7 +6294,14 @@ impl App {
         // Close a coalesced edit (property drags) once nothing is being dragged or typed.
         // Array, plug-ins and Convert Audio to Keyframes keep their preview open until an
         // explicit exit.
-        if self.s.in_gesture() && !self.s.array_preview_active() && self.plugin_dialog.is_none() && self.audio_keys.is_none() && self.drag == Drag::None && !ctx.egui_is_using_pointer() && ctx.memory(|m| m.focused().is_none()) {
+        if self.s.in_gesture()
+            && !self.s.array_preview_active()
+            && self.plugin_dialog.is_none()
+            && self.audio_keys.is_none()
+            && self.drag == Drag::None
+            && !ctx.egui_is_using_pointer()
+            && ctx.memory(|m| m.focused().is_none())
+        {
             self.s.end_gesture();
         }
 
@@ -5589,7 +6398,9 @@ mod system_paste_tests {
             let mut all = vec![Event::ModifiersChanged(modifiers)];
             all.extend(events);
             let mut heard = false;
-            ctx.run_ui(RawInput { time: Some(time), events: all, ..Default::default() }, |ui| heard = ui.input(|i| state.frame(i))).textures_delta.clear();
+            ctx.run_ui(RawInput { time: Some(time), events: all, ..Default::default() }, |ui| heard = ui.input(|i| state.frame(i)))
+                .textures_delta
+                .clear();
             heard
         };
         let (ctrl, none) = (Modifiers::COMMAND | Modifiers::CTRL, Modifiers::NONE);
@@ -5752,7 +6563,11 @@ mod prompt_enter_tests {
         let session = anicraft_engine::Session::new(anicraft_engine::doc::sample::demo());
         let mut app = App::with_context(&ctx, session, Some(std::path::PathBuf::from("unused.png")));
         app.prompt = Some(Prompt { title: "Rename layer", cmd: "layer.rename", key: "name", text: "Renamed".into(), focus: true });
-        let input = |events| egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 940.0))), events, ..Default::default() };
+        let input = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 940.0))),
+            events,
+            ..Default::default()
+        };
         for _ in 0..3 {
             ctx.run_ui(input(vec![]), |_| app.prompt_window(&ctx)).textures_delta.clear();
         }
