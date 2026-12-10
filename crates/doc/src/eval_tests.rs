@@ -1405,7 +1405,7 @@ fn run_origin_cache_hits_scene_and_symbol_timeline_layers() {
         linkage: None,
         scale_grid: None,
         scale_grid_kept: None,
-        timeline: Timeline { layers: vec![Arc::new(movie_clip_instance_layer(12))], ..Timeline::default() },
+        timeline: Timeline { layers: vec![Arc::new(movie_clip_instance_layer(12))] },
     }));
     let sym_layer = doc.library[0].timeline.layers[0].as_ref();
     let scene_layer = doc.timeline(0).layers[0].as_ref();
