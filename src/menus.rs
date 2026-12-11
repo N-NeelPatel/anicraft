@@ -476,6 +476,15 @@ pub(crate) fn enabled(app: &App, id: &str) -> bool {
         "data.bind" => crate::data_ui::can_bind(app),
         "data.unbind" | "data.bake" => crate::data_ui::has_bindings(app),
         "layer.delete" => app.s.timeline().layers.len() > 1,
+        "layer.merge" => {
+            let picked = app.s.picked_layers();
+            picked.len() >= 2
+                && picked.iter().all(|id| {
+                    app.s.timeline().layer(*id).is_some_and(|l| {
+                        l.kind == anicraft_engine::doc::LayerKind::Normal && !l.locked && !l.has_sounds()
+                    })
+                })
+        }
         "scene.delete" => app.s.doc.scenes.len() > 1,
         // Ctrl+E opens the selected instance, or goes back to the document (ADR 0045).
         "symbol.exit" => !app.s.editing.is_empty(),

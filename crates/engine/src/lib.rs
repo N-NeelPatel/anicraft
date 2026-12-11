@@ -62,6 +62,7 @@ pub mod data_import;
 pub mod cmds_text;
 pub mod embed;
 mod cmds_timeline;
+mod layer_merge;
 mod cmds_view;
 mod cmds_width;
 mod cmds_stroke;
@@ -1615,6 +1616,8 @@ mod tests_mixed_bone;
 mod view_tests;
 #[cfg(test)]
 mod layer_order_tests;
+#[cfg(test)]
+mod layer_merge_tests;
 #[cfg(test)]
 mod path_text_tests;
 #[cfg(test)]

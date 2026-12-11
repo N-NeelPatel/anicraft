@@ -4102,6 +4102,10 @@ impl App {
                 let name = v["name"].as_str().unwrap_or_default();
                 self.status_ok(tr!("The layers are now the symbol “{name}” — {undo} to undo", name = name, undo = self.undo_key()));
             }
+            "layer.merge" => {
+                let n = v["merged"].as_u64().unwrap_or(0);
+                self.status_ok(trn!("Merged {n} layer into one — {undo} to undo", "Merged {n} layers into one — {undo} to undo", n, undo = self.undo_key()));
+            }
             "modify.break_apart_to_layers" => {
                 let n = v["layers"].as_array().map_or(0, Vec::len) as u64;
                 // What layers can't carry is said (the instance's filters, its blend mode, …).
