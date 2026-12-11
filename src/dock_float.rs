@@ -14,6 +14,11 @@ use crate::dock_ui::{Act, Drag, Drawn, MENU_W, Over, Where, apply, end_drag, men
 use crate::theme::T;
 use egui::{Id, Rect, Sense, Role, pos2, vec2};
 
+/// The immediate viewport of a floating dock window (`f.id` is the float's id in the layout).
+pub fn viewport_id(float_id: u32) -> egui::ViewportId {
+    egui::ViewportId::from_hash_of(("dock_float", float_id))
+}
+
 /// Draws every floating window.
 pub fn floating(app: &mut App, ctx: &egui::Context) {
     app.dock_view.drawn.retain(|d| !matches!(d.over, Over::Window(_)));
@@ -25,13 +30,16 @@ pub fn floating(app: &mut App, ctx: &egui::Context) {
     app.dock_view.desk.retain(|id, _| floats.iter().any(|f| f.id == *id));
     let own = crate::dock_ui::own_windows(app, ctx);
     let mut acts = Vec::new();
+    let mut float_viewports = Vec::new();
     for f in &floats {
         if own {
+            float_viewports.push(viewport_id(f.id));
             own_window(app, ctx, f, &layout, &mut acts);
         } else {
             inside(app, ctx, f, &layout, &mut acts);
         }
     }
+    crate::platform::sync_floating_panel_window_levels(ctx, &float_viewports, &mut app.dock_view.float_levels_active);
     apply(app, acts);
 }
 
@@ -150,11 +158,11 @@ fn own_window(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, ac
     if let Some(at) = f.at.filter(|_| crate::platform::window_positions()) {
         builder = builder.with_position(at);
     }
-    let builder = crate::platform::secondary_window(builder);
+    let builder = crate::platform::floating_panel_window(builder);
     let shortcuts = app.shortcuts.clone();
     // The window's surface is set up and drawn inside the call (ADR 0105).
     let paused = crate::gpu_stage::paused();
-    let (close, commands) = ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("dock_float", f.id)), builder, |ui, class| {
+    let (close, commands) = ctx.show_viewport_immediate(viewport_id(f.id), builder, |ui, class| {
         let (close, outer, inner) = ui.input(|i| (i.viewport().close_requested(), i.viewport().outer_rect, i.viewport().inner_rect));
         if let (Some(o), Some(i)) = (outer, inner) {
             app.dock_view.live.insert(f.id, ([o.min.x.round(), o.min.y.round()], [i.width().round(), i.height().round()]));

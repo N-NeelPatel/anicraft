@@ -100,6 +100,9 @@ pub struct DockView {
     /// Floating panels inside the editor this run, whatever the platform could do (screenshots
     /// of a floating window, which only capture the editor's own window).
     pub inside: bool,
+    /// Last value passed to [`crate::platform::sync_floating_panel_window_levels`], so level
+    /// commands are not resent every frame.
+    pub(crate) float_levels_active: Option<bool>,
 }
 
 /// Floating panels go in windows of their own (else inside the editor, ADR 0062's fallback).

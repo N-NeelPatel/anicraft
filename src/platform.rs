@@ -835,6 +835,67 @@ pub fn secondary_window(b: egui::ViewportBuilder) -> egui::ViewportBuilder {
     b
 }
 
+/// Linux builds that are using the X11 winit backend (not Wayland).
+#[cfg(not(target_arch = "wasm32"))]
+fn linux_x11_backend() -> bool {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    matches!(OS, Os::Linux | Os::Other)
+        && (env("WAYLAND_DISPLAY").is_none() || env("WINIT_UNIX_BACKEND").is_some_and(|b| b.eq_ignore_ascii_case("x11")))
+}
+
+/// A dock panel floating in a window of its own (#867): same app id and icon as the editor, but
+/// no separate taskbar entry on Windows, and (on X11) a utility window type. egui/winit still has
+/// no owner-window hook on [`ViewportBuilder`], so z-order above the main window while AniCraft
+/// has focus is handled by [`sync_floating_panel_window_levels`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn floating_panel_window(b: egui::ViewportBuilder) -> egui::ViewportBuilder {
+    let b = secondary_window(b).with_taskbar(false);
+    if linux_x11_backend() {
+        b.with_window_type(egui::viewport::X11WindowType::Utility)
+    } else {
+        b
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn floating_panel_window(b: egui::ViewportBuilder) -> egui::ViewportBuilder {
+    b
+}
+
+/// Immediate viewports that are floating dock panels, not Test Movie or the root editor.
+pub fn is_floating_panel_viewport(id: egui::ViewportId) -> bool {
+    id != egui::ViewportId::ROOT && id != crate::test_movie::viewport_id()
+}
+
+/// While AniCraft has keyboard focus in one of its windows, keep floating panels above the main
+/// window. When focus leaves the app, drop them to normal level so they do not stay above other
+/// applications (winit has no portable parent-window API without recreating the native window).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn sync_floating_panel_window_levels(ctx: &egui::Context, viewport_ids: &[egui::ViewportId], last_active: &mut Option<bool>) {
+    if ctx.embed_viewports() || viewport_ids.is_empty() {
+        *last_active = None;
+        return;
+    }
+    let active = ctx.input(|i| i.focused || i.raw.viewports.values().any(|v| v.focused == Some(true)));
+    if last_active == &Some(active) {
+        return;
+    }
+    *last_active = Some(active);
+    let level = if active {
+        egui::viewport::WindowLevel::AlwaysOnTop
+    } else {
+        egui::viewport::WindowLevel::Normal
+    };
+    for id in viewport_ids {
+        if is_floating_panel_viewport(*id) {
+            ctx.send_viewport_cmd_to(*id, egui::ViewportCommand::WindowLevel(level));
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn sync_floating_panel_window_levels(_ctx: &egui::Context, _viewport_ids: &[egui::ViewportId], _last_active: &mut Option<bool>) {}
+
 /// The window, Dock, taskbar and app-switcher icon (`assets/app-icon/`, see its README). macOS gets
 /// the tile on Apple's grid (with its transparent margin); elsewhere the full-bleed tile.
 #[cfg(not(target_arch = "wasm32"))]
@@ -1587,6 +1648,28 @@ mod tests {
         assert!(!window_positions_for(Os::Linux, true, None), "Wayland");
         assert!(window_positions_for(Os::Linux, true, Some("X11")), "XWayland, chosen");
         assert!(!window_positions_for(Os::Web, false, None));
+    }
+
+    #[test]
+    fn floating_panel_viewports_are_not_test_movie_or_the_root() {
+        assert!(!is_floating_panel_viewport(egui::ViewportId::ROOT));
+        assert!(!is_floating_panel_viewport(crate::test_movie::viewport_id()));
+        assert!(is_floating_panel_viewport(crate::dock_float::viewport_id(42)));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn floating_panel_viewport_builder_hides_the_taskbar_and_groups_with_the_app() {
+        let b = floating_panel_window(egui::ViewportBuilder::default().with_title("Tools"));
+        assert_eq!(b.app_id.as_deref(), Some(app_id()));
+        assert_eq!(b.icon.as_ref(), secondary_window(egui::ViewportBuilder::default()).icon.as_ref());
+        assert_eq!(b.taskbar, Some(false));
+        assert_eq!(secondary_window(egui::ViewportBuilder::default()).taskbar, None);
+        if linux_x11_backend() {
+            assert_eq!(b.window_type, Some(egui::viewport::X11WindowType::Utility));
+        } else {
+            assert_eq!(b.window_type, None);
+        }
     }
 
     #[test]
