@@ -688,10 +688,6 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) main_window_launch_geometry: Option<([f32; 2], [f32; 2])>,
     pub(crate) main_window_snap: Option<crate::window_state::Snapshot>,
-    /// Interface zoom at end of the last input batch (#862); applied at the next `on_raw_input_batch`.
-    pub(crate) main_window_last_zoom: f32,
-    /// Carries interface zoom across passes until the next batch (#862).
-    pub(crate) main_window_pending_interface_zoom: Option<f32>,
     /// `ctx.zoom_factor()` before the first `begin_pass` of this batch (#862).
     pub(crate) main_window_batch_measurement_zoom: f32,
     pub show_prefs: bool,
@@ -1041,8 +1037,6 @@ impl App {
             main_window_launch_geometry,
             prefs,
             main_window_snap: None,
-            main_window_last_zoom: 1.0,
-            main_window_pending_interface_zoom: None,
             main_window_batch_measurement_zoom: 1.0,
             show_prefs: false,
             desktop: None,

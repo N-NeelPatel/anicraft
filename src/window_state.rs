@@ -307,9 +307,6 @@ pub fn apply_snapshot(prefs: &mut Prefs, snap: Snapshot) -> bool {
 
 /// Once per integration input batch, before any `begin_pass` (including multi-pass discard reruns).
 pub fn on_raw_input_batch(app: &mut App, ctx: &egui::Context) {
-    if let Some(z) = app.main_window_pending_interface_zoom.take() {
-        app.main_window_last_zoom = z;
-    }
     app.main_window_batch_measurement_zoom = ctx.zoom_factor();
 }
 
@@ -330,7 +327,6 @@ pub fn remember(app: &mut App, ctx: &egui::Context, native: Option<NativeChrome>
     else {
         return;
     };
-    app.main_window_pending_interface_zoom = Some(interface_zoom);
     if app.main_window_snap == Some(snap) {
         return;
     }
@@ -351,7 +347,6 @@ pub fn remember(app: &mut App, ctx: &egui::Context) {
     let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, None)) else {
         return;
     };
-    app.main_window_pending_interface_zoom = Some(interface_zoom);
     if app.main_window_snap == Some(snap) {
         return;
     }
