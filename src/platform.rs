@@ -867,34 +867,62 @@ pub fn is_floating_panel_viewport(id: egui::ViewportId) -> bool {
     id != egui::ViewportId::ROOT && id != crate::test_movie::viewport_id()
 }
 
+/// Which floating-panel viewports already received [`sync_floating_panel_window_levels`]'s current
+/// window level (so a newly torn-off panel still gets it while focus stays on the app).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct FloatingPanelLevelSync {
+    active: bool,
+    synced: std::collections::HashSet<egui::ViewportId>,
+}
+
 /// While AniCraft has keyboard focus in one of its windows, keep floating panels above the main
 /// window. When focus leaves the app, drop them to normal level so they do not stay above other
 /// applications (winit has no portable parent-window API without recreating the native window).
 #[cfg(not(target_arch = "wasm32"))]
-pub fn sync_floating_panel_window_levels(ctx: &egui::Context, viewport_ids: &[egui::ViewportId], last_active: &mut Option<bool>) {
+pub fn sync_floating_panel_window_levels(
+    ctx: &egui::Context,
+    viewport_ids: &[egui::ViewportId],
+    last: &mut Option<FloatingPanelLevelSync>,
+) {
     if ctx.embed_viewports() || viewport_ids.is_empty() {
-        *last_active = None;
+        *last = None;
         return;
     }
     let active = ctx.input(|i| i.focused || i.raw.viewports.values().any(|v| v.focused == Some(true)));
-    if last_active == &Some(active) {
-        return;
-    }
-    *last_active = Some(active);
     let level = if active {
         egui::viewport::WindowLevel::AlwaysOnTop
     } else {
         egui::viewport::WindowLevel::Normal
     };
-    for id in viewport_ids {
-        if is_floating_panel_viewport(*id) {
-            ctx.send_viewport_cmd_to(*id, egui::ViewportCommand::WindowLevel(level));
+    let panel_ids: std::collections::HashSet<_> = viewport_ids.iter().copied().filter(|id| is_floating_panel_viewport(*id)).collect();
+    let active_changed = last.as_ref().is_none_or(|s| s.active != active);
+    let to_sync: Vec<_> = if active_changed {
+        panel_ids.iter().copied().collect()
+    } else if let Some(s) = last.as_ref() {
+        panel_ids.difference(&s.synced).copied().collect()
+    } else {
+        Vec::new()
+    };
+    if to_sync.is_empty() {
+        if let Some(s) = last.as_mut() {
+            s.synced.retain(|id| panel_ids.contains(id));
         }
+        return;
     }
+    for id in to_sync {
+        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::WindowLevel(level));
+    }
+    *last = Some(FloatingPanelLevelSync { active, synced: panel_ids });
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn sync_floating_panel_window_levels(_ctx: &egui::Context, _viewport_ids: &[egui::ViewportId], _last_active: &mut Option<bool>) {}
+pub fn sync_floating_panel_window_levels(
+    _ctx: &egui::Context,
+    _viewport_ids: &[egui::ViewportId],
+    last: &mut Option<FloatingPanelLevelSync>,
+) {
+    *last = None;
+}
 
 /// The window, Dock, taskbar and app-switcher icon (`assets/app-icon/`, see its README). macOS gets
 /// the tile on Apple's grid (with its transparent margin); elsewhere the full-bleed tile.
@@ -1670,6 +1698,67 @@ mod tests {
         } else {
             assert_eq!(b.window_type, None);
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn egui_input_pass(ctx: &egui::Context, focused: bool) {
+        let mut raw = egui::RawInput::default();
+        raw.focused = focused;
+        if focused {
+            raw.viewports.insert(egui::ViewportId::ROOT, egui::ViewportInfo { focused: Some(true), ..Default::default() });
+        }
+        let mut out = ctx.run_ui(raw, |_| {});
+        out.textures_delta.clear();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn window_level_commands(ctx: &egui::Context, id: egui::ViewportId) -> Vec<egui::viewport::WindowLevel> {
+        ctx.viewport_for(id, |vp| {
+            vp.commands
+                .iter()
+                .filter_map(|c| match c {
+                    egui::ViewportCommand::WindowLevel(level) => Some(level),
+                    _ => None,
+                })
+                .copied()
+                .collect()
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn sync_floating_panel_window_levels_covers_focus_and_new_viewports() {
+        use egui::viewport::WindowLevel;
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        let v1 = crate::dock_float::viewport_id(1);
+        let v2 = crate::dock_float::viewport_id(2);
+        let mut sync = None;
+
+        egui_input_pass(&ctx, true);
+        sync_floating_panel_window_levels(&ctx, &[v1], &mut sync);
+        assert_eq!(window_level_commands(&ctx, v1), vec![WindowLevel::AlwaysOnTop]);
+        assert!(sync.is_some());
+
+        sync_floating_panel_window_levels(&ctx, &[v1], &mut sync);
+        assert_eq!(window_level_commands(&ctx, v1).len(), 1, "unchanged viewport list while focused: no resend");
+
+        sync_floating_panel_window_levels(&ctx, &[v1, v2], &mut sync);
+        assert_eq!(window_level_commands(&ctx, v2), vec![WindowLevel::AlwaysOnTop]);
+
+        egui_input_pass(&ctx, false);
+        sync_floating_panel_window_levels(&ctx, &[v1, v2], &mut sync);
+        assert_eq!(window_level_commands(&ctx, v1).last(), Some(&WindowLevel::Normal));
+        assert_eq!(window_level_commands(&ctx, v2).last(), Some(&WindowLevel::Normal));
+
+        ctx.set_embed_viewports(true);
+        sync_floating_panel_window_levels(&ctx, &[v1], &mut sync);
+        assert!(sync.is_none(), "embedded viewports: reset sync state");
+
+        ctx.set_embed_viewports(false);
+        egui_input_pass(&ctx, true);
+        sync_floating_panel_window_levels(&ctx, &[], &mut sync);
+        assert!(sync.is_none(), "no floating viewports: reset sync state");
     }
 
     #[test]

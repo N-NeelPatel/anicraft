@@ -39,7 +39,7 @@ pub fn floating(app: &mut App, ctx: &egui::Context) {
             inside(app, ctx, f, &layout, &mut acts);
         }
     }
-    crate::platform::sync_floating_panel_window_levels(ctx, &float_viewports, &mut app.dock_view.float_levels_active);
+    crate::platform::sync_floating_panel_window_levels(ctx, &float_viewports, &mut app.dock_view.float_levels_sync);
     apply(app, acts);
 }
 
