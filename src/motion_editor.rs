@@ -611,6 +611,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             _ => MeDrag::Scrub,
         });
     }
+    if matches!(app.me_drag, Some(MeDrag::Scrub)) {
+        app.playhead_pointer_dragged = true;
+    }
     if gr.dragged()
         && let Some(pt) = gr.interact_pointer_pos()
     {

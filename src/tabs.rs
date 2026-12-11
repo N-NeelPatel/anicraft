@@ -352,6 +352,7 @@ fn arrived(app: &mut App) {
     app.array_panel.discard_draft();
     app.last_revision = 0;
     app.heard = None;
+    app.playhead_pointer_dragged = false;
     app.tl_heard = None;
     app.stage_nav = Default::default();
     app.tabs.reveal = true;

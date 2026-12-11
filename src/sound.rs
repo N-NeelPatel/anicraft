@@ -60,6 +60,9 @@ pub struct SoundOut {
     said: Option<String>,
     /// Why there is no sound, to show once (taken by the caller).
     pub error: Option<String>,
+    /// How many scrub snippets have been requested (tests only).
+    #[cfg(test)]
+    scrubs: std::sync::atomic::AtomicU32,
 }
 
 impl Default for SoundOut {
@@ -88,6 +91,8 @@ impl SoundOut {
             previewing: false,
             said: None,
             error: None,
+            #[cfg(test)]
+            scrubs: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -213,6 +218,8 @@ impl SoundOut {
         if !sound::has_streams(doc) || !self.ready() {
             return;
         }
+        #[cfg(test)]
+        self.scrubs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.sync(doc, state);
         let fps = doc.stage.fps;
         let at = sound::frame_start(u64::from(frame), fps, self.rate);
@@ -282,6 +289,11 @@ impl SoundOut {
 
     pub fn is_playing(&self) -> bool {
         self.live() && self.with_player(|p| p.is_playing()).unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scrub_snippets(&self) -> u32 {
+        self.scrubs.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Anything to hear: playing, a scrub snippet, or event sounds playing out.
@@ -409,10 +421,8 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(device: &cpal::Device, co
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
-mod tests {
+pub(crate) mod fake_output {
     use super::*;
-    use anicraft_engine::Session;
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -421,12 +431,12 @@ mod tests {
 
     /// A fake device: the test says when time passes and pulls the buffers itself.
     #[derive(Clone, Default)]
-    struct Fake {
-        time: Rc<Cell<f64>>,
+    pub struct Fake {
+        pub time: Rc<Cell<f64>>,
         /// Refuse to open (no device).
-        refuse: Rc<Cell<bool>>,
-        opened: Rc<Cell<u32>>,
-        rate: Rc<Cell<u32>>,
+        pub refuse: Rc<Cell<bool>>,
+        pub opened: Rc<Cell<u32>>,
+        pub rate: Rc<Cell<u32>>,
         shared: Rc<std::cell::RefCell<Option<Opened>>>,
     }
 
@@ -445,11 +455,11 @@ mod tests {
     }
 
     impl Fake {
-        fn new(rate: u32) -> Fake {
+        pub fn new(rate: u32) -> Fake {
             Fake { rate: Rc::new(Cell::new(rate)), ..Fake::default() }
         }
         /// The device's callback: one buffer of `frames` stereo frames, `latency` frames deep.
-        fn pull(&self, frames: usize, latency: u64) -> Vec<f32> {
+        pub fn pull(&self, frames: usize, latency: u64) -> Vec<f32> {
             let mut buf = vec![0.0; frames * 2];
             if let Some((shared, _)) = &*self.shared.borrow() {
                 let mut s = shared.lock().unwrap();
@@ -459,30 +469,44 @@ mod tests {
             }
             buf
         }
-        fn fail(&self) {
+        pub fn fail(&self) {
             if let Some((_, failed)) = &*self.shared.borrow() {
                 failed.store(true, Ordering::Relaxed);
             }
         }
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[allow(clippy::unwrap_used, clippy::panic)]
+pub(crate) fn test_session_with_stream(fps: f32, frames: u32, rate: u32) -> anicraft_engine::Session {
+    let mut s = anicraft_engine::Session::default();
+    let run = |s: &mut anicraft_engine::Session, id: &str, p: serde_json::Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+    run(&mut s, "doc.set_stage", serde_json::json!({"fps": fps}));
+    let n = (f64::from(frames) / f64::from(fps) * f64::from(rate)).ceil() as usize;
+    let wav = anicraft_audio::wav::encode(rate, 1, &vec![0.25; n], anicraft_audio::wav::Bits::Int16);
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("anicraft-sound-out-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tone.wav");
+    std::fs::write(&path, wav).unwrap();
+    let v = run(&mut s, "file.import_to_library", serde_json::json!({"path": path.display().to_string()}));
+    run(&mut s, "sound.place", serde_json::json!({"sound": v["sound"], "frame": 0, "sync": "stream", "extend": true}));
+    let _ = std::fs::remove_dir_all(&dir);
+    s
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+    use anicraft_engine::Session;
+    use fake_output::Fake;
 
     /// A document with a constant stream sound (0.25) spanning frames 1–`frames`, `rate` Hz,
     /// at `fps`.
     fn streaming(fps: f32, frames: u32, rate: u32) -> Session {
-        let mut s = Session::default();
-        let run = |s: &mut Session, id: &str, p: serde_json::Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
-        run(&mut s, "doc.set_stage", serde_json::json!({"fps": fps}));
-        let n = (f64::from(frames) / f64::from(fps) * f64::from(rate)).ceil() as usize;
-        let wav = anicraft_audio::wav::encode(rate, 1, &vec![0.25; n], anicraft_audio::wav::Bits::Int16);
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("anicraft-sound-out-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("tone.wav");
-        std::fs::write(&path, wav).unwrap();
-        let v = run(&mut s, "file.import_to_library", serde_json::json!({"path": path.display().to_string()}));
-        run(&mut s, "sound.place", serde_json::json!({"sound": v["sound"], "frame": 0, "sync": "stream", "extend": true}));
-        let _ = std::fs::remove_dir_all(&dir);
-        s
+        test_session_with_stream(fps, frames, rate)
     }
 
     #[test]

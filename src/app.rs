@@ -723,6 +723,10 @@ pub struct App {
     audio_clock: bool,
     /// The scene and frame last heard, so a moved playhead plays a snippet (scrubbing).
     pub(crate) heard: Option<(usize, u32)>,
+    /// The playhead is being dragged (ruler, the current-frame field, motion-editor scrub, …).
+    pub(crate) playhead_scrubbing: bool,
+    /// The pointer moved while pressed this gesture (used across the release frame).
+    pub(crate) playhead_pointer_dragged: bool,
     /// The panel Ctrl+F6 last moved focus to (where the next press continues from).
     pub last_panel: Option<crate::a11y::Region>,
     /// The stage's elements as keyboard stops and screen-reader nodes (ADR 0064).
@@ -1047,6 +1051,8 @@ impl App {
             sound: crate::sound::SoundOut::new(),
             audio_clock: false,
             heard: None,
+            playhead_scrubbing: false,
+            playhead_pointer_dragged: false,
             last_panel: None,
             stage_nav: Default::default(),
             tl_heard: None,
@@ -4584,7 +4590,12 @@ impl App {
     /// sounds there.
     fn scrub_sound(&mut self) {
         let here = (self.s.scene, self.s.frame);
-        if !self.playing && self.shot.is_none() && self.prefs.audio_scrubbing && self.heard.is_some_and(|h| h != here) {
+        if !self.playing
+            && self.shot.is_none()
+            && self.prefs.audio_scrubbing
+            && self.playhead_scrubbing
+            && self.heard.is_some_and(|h| h != here)
+        {
             self.sound.scrub(&self.s.doc, self.s.state, self.movie_frame());
         }
         self.heard = Some(here);
@@ -5340,6 +5351,7 @@ impl App {
         // The colour pickers show the document's swatches (ADR 0078).
         crate::swatches_panel::publish_to_pickers(&ctx, self);
         self.handle_shortcuts(&ctx);
+        self.playhead_scrubbing = false;
         timeline::announce(self, &ctx);
         // Switching away from a path tool keeps its work: a Pen path in progress is finished.
         if self.tool != Tool::Pen && self.pen.is_some() {
@@ -5367,6 +5379,12 @@ impl App {
         let volume = self.playback_volume();
         self.sound.set_volume(volume);
         self.tick_playback(&ctx);
+        if self.playhead_pointer_dragged && self.tl_drag == timeline::TlDrag::None {
+            self.playhead_scrubbing = true;
+        }
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.playhead_pointer_dragged = false;
+        }
         self.scrub_sound();
         self.update_title(&ctx);
         if let Some(st) = &mut self.status

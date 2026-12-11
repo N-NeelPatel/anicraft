@@ -43,6 +43,16 @@ fn playhead_target(frame: u32, frames: u32) -> u32 {
     frame.min(frames.saturating_sub(1))
 }
 
+/// Whether the last press moved before release (a drag, not a click).
+pub(crate) fn pointer_dragging(ctx: &egui::Context) -> bool {
+    ctx.input(|i| {
+        i.pointer
+            .press_origin()
+            .zip(i.pointer.latest_pos())
+            .is_some_and(|(a, b)| (a - b).length_sq() > 4.0)
+    })
+}
+
 const FOOTER_H: f32 = 38.0;
 /// The bottom bar's frame zoom and Frame View at its right end: the 56 pt slider, its field, the
 /// menu button and spacing.
@@ -764,6 +774,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if (ruler_resp.clicked() || ruler_resp.dragged())
         && app.onion_ui.drag.is_none()
         && let Some(p) = ruler_resp.interact_pointer_pos() {
+            if ruler_resp.dragged() || pointer_dragging(ui.ctx()) {
+                app.playhead_pointer_dragged = true;
+            }
             app.playing = false;
             app.run("timeline.goto", json!({"frame": playhead_target(frame_at(p.x), app.s.frame_count())}));
             // The ruler is no layer's frame: a click or drag on it leaves no frames selected,
@@ -2174,6 +2187,9 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
     if field.changed()
         && let Some(to) = go.checked_sub(1).filter(|to| *to != f)
     {
+        if field.dragged() || pointer_dragging(ui.ctx()) {
+            app.playhead_pointer_dragged = true;
+        }
         app.playing = false;
         app.run("timeline.goto", json!({"frame": playhead_target(to, app.s.frame_count())}));
     }
@@ -2933,5 +2949,80 @@ mod tests {
         assert_eq!(app.s.frame, 3);
         click(&ctx, &mut app, pos2(x(12), y), Modifiers::NONE);
         assert_eq!(app.s.frame, 7);
+    }
+
+    /// Issue #763: audio scrub snippets play only while the playhead is dragged.
+    #[cfg(not(target_arch = "wasm32"))]
+    mod scrub_sound {
+        use super::*;
+        use crate::sound::{self, fake_output::Fake, SoundOut};
+        use egui::Key;
+
+        fn stream_app(ctx: &egui::Context) -> App {
+            let rate = 48_000_u32;
+            let fake = Fake::new(rate);
+            let mut app = App::with_context(ctx, sound::test_session_with_stream(24.0, 48, rate), None);
+            app.prefs.audio_scrubbing = true;
+            app.sound = SoundOut::with_output(Box::new(fake));
+            app.show_panel(crate::dock::Panel::Timeline);
+            app
+        }
+
+        #[test]
+        fn goto_and_frame_steps_do_not_play_scrub_snippets() {
+            let ctx = egui::Context::default();
+            let mut app = stream_app(&ctx);
+            settle(&ctx, &mut app);
+            let at = app.s.frame;
+            app.run("timeline.goto", json!({"frame": at + 5}));
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+            assert_eq!(app.sound.scrub_snippets(), 0, "timeline.goto alone");
+            app.run("timeline.next_frame", json!({}));
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+            app.run("timeline.prev_frame", json!({}));
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+            assert_eq!(app.sound.scrub_snippets(), 0, "comma and period stepping");
+            settle(&ctx, &mut app);
+            let before_click = app.s.frame;
+            let row = ctx.data(|d| d.get_temp::<(Rect, f32, f32, f32)>(egui::Id::unique("tl_geometry")));
+            let Some((cells, x0, cell_w, scroll)) = row else { panic!("the timeline drew") };
+            let at_click = pos2(x0 + (8.0 - scroll) * cell_w + cell_w * 0.5, cells.top() - RULER_H / 2.0);
+            click(&ctx, &mut app, at_click, Modifiers::NONE);
+            assert_ne!(app.s.frame, before_click, "the click moved the playhead");
+            assert_eq!(app.sound.scrub_snippets(), 0, "a ruler click is not a scrub drag");
+        }
+
+        #[test]
+        fn armed_playhead_drags_scrub_and_audio_scrubbing_off_stops_them() {
+            let ctx = egui::Context::default();
+            let mut app = stream_app(&ctx);
+            settle(&ctx, &mut app);
+            let start = app.s.frame;
+            app.sound.scrub(&app.s.doc, app.s.state, start);
+            let primed = app.sound.scrub_snippets();
+            app.playhead_pointer_dragged = true;
+            app.run("timeline.goto", json!({"frame": start + 4}));
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+            assert!(app.sound.scrub_snippets() > primed, "a dragged playhead scrubs stream audio");
+            let heard = app.sound.scrub_snippets();
+            app.prefs.audio_scrubbing = false;
+            app.playhead_pointer_dragged = true;
+            app.run("timeline.goto", json!({"frame": start + 6}));
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+            assert_eq!(app.sound.scrub_snippets(), heard, "Control › Audio Scrubbing off");
+        }
+
+        #[test]
+        fn period_and_comma_keys_step_without_scrubbing() {
+            let ctx = egui::Context::default();
+            let mut app = stream_app(&ctx);
+            settle(&ctx, &mut app);
+            let key = |k: Key| Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+            frame(&ctx, &mut app, vec![Event::ModifiersChanged(Modifiers::NONE), key(Key::Period)], Modifiers::NONE);
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+            frame(&ctx, &mut app, vec![Event::ModifiersChanged(Modifiers::NONE), key(Key::Comma)], Modifiers::NONE);
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+            assert_eq!(app.sound.scrub_snippets(), 0);
+        }
     }
 }
