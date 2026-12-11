@@ -147,7 +147,9 @@ pub fn launch_geometry_from_prefs(prefs: &Prefs, shot_mode: bool) -> Option<([f3
     if shot_mode || !platform::window_positions() {
         return None;
     }
-    Some((prefs.main_window_pos?, prefs.main_window_size?))
+    let pos = prefs.main_window_pos?;
+    let size = prefs.main_window_size.unwrap_or(DEFAULT_INNER);
+    Some((pos, size))
 }
 
 /// Builds the root viewport from saved preferences (defaults when nothing usable is stored).
@@ -303,6 +305,14 @@ pub fn apply_snapshot(prefs: &mut Prefs, snap: Snapshot) -> bool {
     true
 }
 
+/// Once per integration input batch, before any `begin_pass` (including multi-pass discard reruns).
+pub fn on_raw_input_batch(app: &mut App, ctx: &egui::Context) {
+    if let Some(z) = app.main_window_pending_interface_zoom.take() {
+        app.main_window_last_zoom = z;
+    }
+    app.main_window_batch_measurement_zoom = ctx.zoom_factor();
+}
+
 /// Updates the in-memory snapshot each frame; prefs are written on exit (`remember_cached`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn remember(app: &mut App, ctx: &egui::Context, native: Option<NativeChrome>) {
@@ -313,14 +323,14 @@ pub fn remember(app: &mut App, ctx: &egui::Context, native: Option<NativeChrome>
     let normal_pos = app.prefs.main_window_pos;
     let normal_size = app.prefs.main_window_size;
     let interface_zoom = ctx.zoom_factor();
-    let zoom = viewport_zoom(interface_zoom, app.main_window_last_zoom);
+    let zoom = viewport_zoom(interface_zoom, app.main_window_batch_measurement_zoom);
     let native_maximized = native.map(|n| n.maximized);
     let Some(snap) =
         ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, native_maximized))
     else {
         return;
     };
-    app.main_window_last_zoom = interface_zoom;
+    app.main_window_pending_interface_zoom = Some(interface_zoom);
     if app.main_window_snap == Some(snap) {
         return;
     }
@@ -337,11 +347,11 @@ pub fn remember(app: &mut App, ctx: &egui::Context) {
     let normal_pos = app.prefs.main_window_pos;
     let normal_size = app.prefs.main_window_size;
     let interface_zoom = ctx.zoom_factor();
-    let zoom = viewport_zoom(interface_zoom, app.main_window_last_zoom);
+    let zoom = viewport_zoom(interface_zoom, app.main_window_batch_measurement_zoom);
     let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, None)) else {
         return;
     };
-    app.main_window_last_zoom = interface_zoom;
+    app.main_window_pending_interface_zoom = Some(interface_zoom);
     if app.main_window_snap == Some(snap) {
         return;
     }
@@ -435,6 +445,28 @@ mod tests {
         let b = viewport_from_prefs(&p, "AniCraft");
         assert_eq!(b.inner_size, Some(Vec2::new(1200.0, 700.0)));
         assert!(b.position.is_none());
+    }
+
+    #[test]
+    fn launch_geometry_default_size_when_pos_without_size() {
+        let p = Prefs { main_window_pos: Some([80.0, 60.0]), main_window_size: None, ..Default::default() };
+        assert_eq!(launch_geometry_from_prefs(&p, false), Some(([80.0, 60.0], DEFAULT_INNER)));
+        let p = Prefs::from_json(r#"{"main_window_pos": [80.0, 60.0], "main_window_size": [100.0, 100.0]}"#);
+        assert_eq!(p.main_window_size, None, "sanitized below minimum");
+        assert_eq!(launch_geometry_from_prefs(&p, false), Some(([80.0, 60.0], DEFAULT_INNER)));
+    }
+
+    #[test]
+    fn multipass_snapshot_keeps_batch_measurement_on_zoom_transition() {
+        let v = &vp([1200.0, 700.0], [500.0, 100.0], Some(false), Some(false), None);
+        let batch = 1.0_f32;
+        let pass1 = snapshot_from_viewport(v, None, true, None, None, zoom_transition(1.25, batch), None).unwrap();
+        let wrong_pass2 = snapshot_from_viewport(v, None, true, None, None, zoom_transition(1.25, 1.25), None).unwrap();
+        let right_pass2 = snapshot_from_viewport(v, None, true, None, None, zoom_transition(1.25, batch), None).unwrap();
+        assert_eq!(pass1.size, [1200.0, 700.0]);
+        assert_eq!(pass1.pos, Some([500.0, 100.0]));
+        assert_eq!(wrong_pass2.size, [1500.0, 875.0]);
+        assert_eq!(right_pass2, pass1);
     }
 
     #[test]
