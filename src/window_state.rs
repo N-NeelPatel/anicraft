@@ -110,34 +110,23 @@ pub(crate) struct Snapshot {
     fullscreen: bool,
 }
 
-/// Interface zoom from `Context::zoom_factor()` versus the zoom used when egui-winit measured viewport rects.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ViewportZoom {
-    interface: f32,
-    measurement: f32,
-}
-
-fn viewport_zoom(interface: f32, previous_interface: f32) -> ViewportZoom {
-    ViewportZoom { interface: points_scale(interface), measurement: points_scale(previous_interface) }
-}
-
 fn points_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }
 }
 
 /// Viewport rectangles are in egui points (`physical / (zoom × native_ppp)`); prefs use values for `ViewportBuilder` at startup zoom 1 (`create_winit_window_attributes` multiplies by zoom again).
-fn native_logical_from_viewport_points([x, y]: [f32; 2], interface_zoom: f32) -> [f32; 2] {
-    let z = points_scale(interface_zoom);
+fn native_logical_from_viewport_points([x, y]: [f32; 2], zoom: f32) -> [f32; 2] {
+    let z = points_scale(zoom);
     [x * z, y * z]
 }
 
-fn rect_size(rect: Rect, interface_zoom: f32) -> [f32; 2] {
-    let [w, h] = native_logical_from_viewport_points([rect.width(), rect.height()], interface_zoom);
+fn rect_size(rect: Rect, zoom: f32) -> [f32; 2] {
+    let [w, h] = native_logical_from_viewport_points([rect.width(), rect.height()], zoom);
     [w.round(), h.round()]
 }
 
-fn rect_origin(rect: Rect, interface_zoom: f32) -> [f32; 2] {
-    let [x, y] = native_logical_from_viewport_points([rect.min.x, rect.min.y], interface_zoom);
+fn rect_origin(rect: Rect, zoom: f32) -> [f32; 2] {
+    let [x, y] = native_logical_from_viewport_points([rect.min.x, rect.min.y], zoom);
     [x.round(), y.round()]
 }
 
@@ -176,18 +165,20 @@ pub fn viewport_from_prefs(prefs: &Prefs, title: impl Into<String>) -> egui::Vie
 /// normal window geometry (not the chrome-expanded rectangle).
 ///
 /// `screen_rect` is the fallback content size when `inner_rect` is missing (Wayland).
+/// It must be the batch `RawInput::screen_rect` from before `begin_pass` (same ppp as the viewport rects).
 pub fn snapshot_from_viewport(
     vp: &ViewportInfo,
     screen_rect: Option<Rect>,
     keep_pos: bool,
     normal_pos: Option<[f32; 2]>,
     normal_size: Option<[f32; 2]>,
-    zoom: ViewportZoom,
+    measurement_zoom: f32,
     native_maximized: Option<bool>,
 ) -> Option<Snapshot> {
     if vp.minimized == Some(true) {
         return None;
     }
+    let zoom = points_scale(measurement_zoom);
     let maximized = viewport_maximized(vp, native_maximized);
     let fullscreen = vp.fullscreen.unwrap_or(false);
     if maximized || fullscreen {
@@ -197,25 +188,16 @@ pub fn snapshot_from_viewport(
         if inner.width() <= 0.0 || inner.height() <= 0.0 {
             return None;
         }
-        rect_size(inner, zoom.measurement)
+        rect_size(inner, zoom)
     } else {
         let screen = screen_rect?;
         if screen.width() <= 0.0 || screen.height() <= 0.0 {
             return None;
         }
-        rect_size(screen, zoom.interface)
+        rect_size(screen, zoom)
     };
-    let pos = if keep_pos {
-        if let Some(outer) = vp.outer_rect {
-            Some(rect_origin(outer, zoom.measurement))
-        } else if vp.inner_rect.is_none() {
-            screen_rect.map(|r| rect_origin(r, zoom.interface))
-        } else {
-            normal_pos
-        }
-    } else {
-        normal_pos
-    };
+    // `screen_rect` is window-local with min (0, 0); never treat it as a monitor-space corner.
+    let pos = if keep_pos { vp.outer_rect.map(|r| rect_origin(r, zoom)).or(normal_pos) } else { normal_pos };
     Some(Snapshot { pos, size, maximized: false, fullscreen: false })
 }
 
@@ -306,8 +288,9 @@ pub fn apply_snapshot(prefs: &mut Prefs, snap: Snapshot) -> bool {
 }
 
 /// Once per integration input batch, before any `begin_pass` (including multi-pass discard reruns).
-pub fn on_raw_input_batch(app: &mut App, ctx: &egui::Context) {
+pub fn on_raw_input_batch(app: &mut App, ctx: &egui::Context, raw: &egui::RawInput) {
     app.main_window_batch_measurement_zoom = ctx.zoom_factor();
+    app.main_window_batch_screen_rect = raw.screen_rect;
 }
 
 /// Updates the in-memory snapshot each frame; prefs are written on exit (`remember_cached`).
@@ -319,12 +302,10 @@ pub fn remember(app: &mut App, ctx: &egui::Context, native: Option<NativeChrome>
     let keep_pos = platform::window_positions();
     let normal_pos = app.prefs.main_window_pos;
     let normal_size = app.prefs.main_window_size;
-    let interface_zoom = ctx.zoom_factor();
-    let zoom = viewport_zoom(interface_zoom, app.main_window_batch_measurement_zoom);
+    let zoom = points_scale(app.main_window_batch_measurement_zoom);
+    let screen = app.main_window_batch_screen_rect;
     let native_maximized = native.map(|n| n.maximized);
-    let Some(snap) =
-        ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, native_maximized))
-    else {
+    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), screen, keep_pos, normal_pos, normal_size, zoom, native_maximized)) else {
         return;
     };
     if app.main_window_snap == Some(snap) {
@@ -342,9 +323,9 @@ pub fn remember(app: &mut App, ctx: &egui::Context) {
     let keep_pos = platform::window_positions();
     let normal_pos = app.prefs.main_window_pos;
     let normal_size = app.prefs.main_window_size;
-    let interface_zoom = ctx.zoom_factor();
-    let zoom = viewport_zoom(interface_zoom, app.main_window_batch_measurement_zoom);
-    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), i.raw.screen_rect, keep_pos, normal_pos, normal_size, zoom, None)) else {
+    let zoom = points_scale(app.main_window_batch_measurement_zoom);
+    let screen = app.main_window_batch_screen_rect;
+    let Some(snap) = ctx.input(|i| snapshot_from_viewport(i.viewport(), screen, keep_pos, normal_pos, normal_size, zoom, None)) else {
         return;
     };
     if app.main_window_snap == Some(snap) {
@@ -380,14 +361,6 @@ mod tests {
             minimized,
             ..Default::default()
         }
-    }
-
-    fn zoom(interface: f32) -> ViewportZoom {
-        viewport_zoom(interface, interface)
-    }
-
-    fn zoom_transition(interface: f32, measurement: f32) -> ViewportZoom {
-        ViewportZoom { interface: points_scale(interface), measurement: points_scale(measurement) }
     }
 
     #[test]
@@ -455,9 +428,9 @@ mod tests {
     fn multipass_snapshot_keeps_batch_measurement_on_zoom_transition() {
         let v = &vp([1200.0, 700.0], [500.0, 100.0], Some(false), Some(false), None);
         let batch = 1.0_f32;
-        let pass1 = snapshot_from_viewport(v, None, true, None, None, zoom_transition(1.25, batch), None).unwrap();
-        let wrong_pass2 = snapshot_from_viewport(v, None, true, None, None, zoom_transition(1.25, 1.25), None).unwrap();
-        let right_pass2 = snapshot_from_viewport(v, None, true, None, None, zoom_transition(1.25, batch), None).unwrap();
+        let pass1 = snapshot_from_viewport(v, None, true, None, None, batch, None).unwrap();
+        let wrong_pass2 = snapshot_from_viewport(v, None, true, None, None, 1.25, None).unwrap();
+        let right_pass2 = snapshot_from_viewport(v, None, true, None, None, batch, None).unwrap();
         assert_eq!(pass1.size, [1200.0, 700.0]);
         assert_eq!(pass1.pos, Some([500.0, 100.0]));
         assert_eq!(wrong_pass2.size, [1500.0, 875.0]);
@@ -467,24 +440,15 @@ mod tests {
     #[test]
     fn snapshot_stores_viewport_times_zoom_for_viewport_builder() {
         let snap =
-            snapshot_from_viewport(&vp([1280.0, 752.0], [40.0, 24.0], Some(false), Some(false), None), None, true, None, None, zoom(0.8), None)
-                .unwrap();
+            snapshot_from_viewport(&vp([1280.0, 752.0], [40.0, 24.0], Some(false), Some(false), None), None, true, None, None, 0.8, None).unwrap();
         assert_eq!(snap.size, [1024.0, 602.0]);
         assert_eq!(snap.pos, Some([32.0, 19.0]));
     }
 
     #[test]
     fn snapshot_on_zoom_transition_uses_measurement_zoom_not_context_zoom() {
-        let snap = snapshot_from_viewport(
-            &vp([1200.0, 700.0], [500.0, 100.0], Some(false), Some(false), None),
-            None,
-            true,
-            None,
-            None,
-            zoom_transition(1.25, 1.0),
-            None,
-        )
-        .unwrap();
+        let snap =
+            snapshot_from_viewport(&vp([1200.0, 700.0], [500.0, 100.0], Some(false), Some(false), None), None, true, None, None, 1.0, None).unwrap();
         assert_eq!(snap.size, [1200.0, 700.0]);
         assert_eq!(snap.pos, Some([500.0, 100.0]));
     }
@@ -492,8 +456,7 @@ mod tests {
     #[test]
     fn snapshot_after_zoom_stable_uses_current_zoom() {
         let snap =
-            snapshot_from_viewport(&vp([960.0, 560.0], [400.0, 80.0], Some(false), Some(false), None), None, true, None, None, zoom(1.25), None)
-                .unwrap();
+            snapshot_from_viewport(&vp([960.0, 560.0], [400.0, 80.0], Some(false), Some(false), None), None, true, None, None, 1.25, None).unwrap();
         assert_eq!(snap.size, [1200.0, 700.0]);
         assert_eq!(snap.pos, Some([500.0, 100.0]));
     }
@@ -502,15 +465,36 @@ mod tests {
     fn snapshot_uses_screen_rect_when_inner_is_missing() {
         let vp = ViewportInfo { maximized: Some(false), fullscreen: Some(false), ..Default::default() };
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1400.0, 900.0));
-        let snap = snapshot_from_viewport(&vp, Some(screen), false, None, None, zoom(1.0), None).unwrap();
+        let snap = snapshot_from_viewport(&vp, Some(screen), false, None, None, 1.0, None).unwrap();
         assert_eq!(snap.size, [1400.0, 900.0]);
         assert_eq!(snap.pos, None);
     }
 
     #[test]
+    fn screen_rect_fallback_uses_measurement_zoom_across_passes() {
+        let vp = ViewportInfo { maximized: Some(false), fullscreen: Some(false), ..Default::default() };
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 700.0));
+        let pass1 = snapshot_from_viewport(&vp, Some(screen), true, Some([80.0, 60.0]), None, 1.0, None).unwrap();
+        let pass2 = snapshot_from_viewport(&vp, Some(screen), true, Some([80.0, 60.0]), None, 1.0, None).unwrap();
+        assert_eq!(pass1.size, [1200.0, 700.0]);
+        assert_eq!(pass2, pass1);
+        let scaled_with_interface = snapshot_from_viewport(&vp, Some(screen), true, Some([80.0, 60.0]), None, 1.25, None).unwrap();
+        assert_eq!(scaled_with_interface.size, [1500.0, 875.0]);
+    }
+
+    #[test]
+    fn screen_rect_fallback_keeps_saved_position() {
+        let vp = ViewportInfo { maximized: Some(false), fullscreen: Some(false), ..Default::default() };
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1400.0, 900.0));
+        let snap = snapshot_from_viewport(&vp, Some(screen), true, Some([12.0, 8.0]), Some([1200.0, 700.0]), 1.0, None).unwrap();
+        assert_eq!(snap.size, [1400.0, 900.0]);
+        assert_eq!(snap.pos, Some([12.0, 8.0]));
+    }
+
+    #[test]
     fn snapshot_skips_minimized() {
         let vp = ViewportInfo { minimized: Some(true), ..Default::default() };
-        assert!(snapshot_from_viewport(&vp, None, true, None, None, zoom(1.0), None).is_none());
+        assert!(snapshot_from_viewport(&vp, None, true, None, None, 1.0, None).is_none());
     }
 
     #[test]
@@ -521,7 +505,7 @@ mod tests {
             true,
             Some([40.0, 30.0]),
             Some([1280.0, 800.0]),
-            zoom(1.0),
+            1.0,
             None,
         )
         .unwrap();
@@ -538,7 +522,7 @@ mod tests {
             true,
             Some([12.0, 8.0]),
             Some([1000.0, 640.0]),
-            zoom(1.0),
+            1.0,
             None,
         )
         .unwrap();
@@ -555,7 +539,7 @@ mod tests {
             false,
             Some([12.0, 8.0]),
             Some([1200.0, 700.0]),
-            zoom(1.0),
+            1.0,
             None,
         )
         .unwrap();
@@ -565,8 +549,7 @@ mod tests {
     #[test]
     fn snapshot_reads_outer_place_when_positions_are_known() {
         let snap =
-            snapshot_from_viewport(&vp([1400.0, 900.0], [50.0, 40.0], Some(false), Some(false), None), None, true, None, None, zoom(1.0), None)
-                .unwrap();
+            snapshot_from_viewport(&vp([1400.0, 900.0], [50.0, 40.0], Some(false), Some(false), None), None, true, None, None, 1.0, None).unwrap();
         assert_eq!(snap.pos, Some([50.0, 40.0]));
         assert_eq!(snap.size, [1400.0, 900.0]);
     }
@@ -587,7 +570,7 @@ mod tests {
             true,
             Some([40.0, 30.0]),
             Some([1280.0, 800.0]),
-            zoom(1.0),
+            1.0,
             Some(true),
         )
         .unwrap();
@@ -605,7 +588,7 @@ mod tests {
             monitor_size: Some(Vec2::new(1920.0, 1080.0)),
             ..Default::default()
         };
-        let snap = snapshot_from_viewport(&vp, None, true, Some([10.0, 8.0]), Some([1200.0, 700.0]), zoom(1.0), None).unwrap();
+        let snap = snapshot_from_viewport(&vp, None, true, Some([10.0, 8.0]), Some([1200.0, 700.0]), 1.0, None).unwrap();
         #[cfg(target_os = "macos")]
         assert!(snap.maximized);
         #[cfg(not(target_os = "macos"))]

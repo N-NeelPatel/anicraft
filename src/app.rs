@@ -690,6 +690,8 @@ pub struct App {
     pub(crate) main_window_snap: Option<crate::window_state::Snapshot>,
     /// `ctx.zoom_factor()` before the first `begin_pass` of this batch (#862).
     pub(crate) main_window_batch_measurement_zoom: f32,
+    /// Batch `RawInput::screen_rect` from before `begin_pass` may rescale it (#862).
+    pub(crate) main_window_batch_screen_rect: Option<egui::Rect>,
     pub show_prefs: bool,
     /// This copy as an AppImage, and its applications menu entry (ADR 0094); `None` elsewhere.
     pub desktop: Option<crate::desktop_ui::Desktop>,
@@ -1038,6 +1040,7 @@ impl App {
             prefs,
             main_window_snap: None,
             main_window_batch_measurement_zoom: 1.0,
+            main_window_batch_screen_rect: None,
             show_prefs: false,
             desktop: None,
             prefs_to_about: false,
@@ -5193,7 +5196,7 @@ impl eframe::App for App {
     /// Screenshots only: a click where `shot_click` says, pressed and released over two frames
     /// before they begin, as a person's would be, then a scroll to the end of what it opened.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        crate::window_state::on_raw_input_batch(self, ctx);
+        crate::window_state::on_raw_input_batch(self, ctx, raw);
         let Some(at) = self.shot_click.get() else { return };
         // Press, release, then scroll what opened to its end (a menu's last items).
         self.shot_step += 1;
