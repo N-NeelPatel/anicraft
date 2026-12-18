@@ -92,6 +92,7 @@ mod macros_ui_tests;
 mod macros_ui;
 mod plugins_ui;
 mod prefs;
+mod tool_flyouts;
 #[cfg(not(target_arch = "wasm32"))]
 mod process_identity;
 #[cfg(not(target_arch = "wasm32"))]
@@ -783,6 +784,8 @@ mod parenting_ui_tests;
 mod tilt_ui_tests;
 #[cfg(test)]
 mod long_stroke_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod pen_ui_tests;
 mod ink;
 #[cfg(test)]
 mod zoom_tests;
